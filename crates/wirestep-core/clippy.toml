@@ -1,0 +1,13 @@
+disallowed-types = [
+  { path = "std::collections::HashMap", reason = "Use BTreeMap or indexed Vec in wirestep-core for strict determinism" },
+  { path = "std::collections::HashSet", reason = "Use BTreeSet in wirestep-core for strict determinism" },
+  { path = "std::time::Instant", reason = "Use logical SimTime(u64) in wirestep-core for strict determinism" },
+  { path = "std::time::SystemTime", reason = "Use logical SimTime(u64) in wirestep-core for strict determinism" },
+  { path = "rand::rngs::ThreadRng", reason = "Use seeded ChaCha8Rng in wirestep-core for strict determinism" },
+]
+
+disallowed-methods = [
+  { path = "rand::thread_rng", reason = "Use seeded ChaCha8Rng in wirestep-core for strict determinism" },
+  { path = "rand::random", reason = "Use seeded ChaCha8Rng in wirestep-core for strict determinism" },
+  { path = "rand::SeedableRng::from_entropy", reason = "Use explicit seed_from_u64 in wirestep-core for strict determinism" },
+]

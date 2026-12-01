@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/wirestep-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Core production dependencies
+serde = { version = "1.0", features = ["derive"] }
+toml = "0.8"
+ipnet = "2.10"
+pcap-file = "2.0"
+rand = "0.8"
+rand_chacha = "0.3"
+csv = "1.3"
+thiserror = "2.0"
+
+# Core test oracle (dev-dependencies only in wirestep-core)
+etherparse = "0.17"
+
+# CLI dependencies (wirestep-cli only)
+clap = { version = "4.5", features = ["derive"] }
+
+# GUI dependencies (wirestep-gui only, minor version locked)
+eframe = "0.29"
+egui = "0.29"
+egui_plot = "0.29"
+rfd = "0.15"
