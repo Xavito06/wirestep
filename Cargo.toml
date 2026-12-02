@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wirestep-core"]
+members = ["crates/wirestep-core", "crates/wirestep-cli"]
 
 [workspace.package]
 version = "0.1.0"
