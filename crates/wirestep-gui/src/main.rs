@@ -5,6 +5,21 @@ use std::time::Instant;
 
 use egui_plot::{Line, Plot, PlotPoints};
 
+const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/brand/wirestep-mark-dark-256.png");
+
+pub fn load_app_icon() -> Result<egui::IconData, String> {
+    eframe::icon_data::from_png_bytes(APP_ICON_PNG)
+        .map_err(|err| format!("failed to decode embedded dark PNG icon: {err}"))
+}
+
+pub fn configure_dark_theme(ctx: &egui::Context) {
+    ctx.set_theme(egui::Theme::Dark);
+    ctx.send_viewport_cmd_to(
+        egui::ViewportId::ROOT,
+        egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark),
+    );
+}
+
 #[derive(Default)]
 pub struct WireStepApp {
     queue_samples: Vec<[f64; 2]>,
@@ -66,11 +81,18 @@ impl eframe::App for WireStepApp {
 }
 
 fn main() -> eframe::Result {
-    let options = eframe::NativeOptions::default();
+    let icon = load_app_icon().map_err(|err| eframe::Error::AppCreation(err.into()))?;
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_icon(icon),
+        ..eframe::NativeOptions::default()
+    };
     eframe::run_native(
         "wirestep",
         options,
-        Box::new(|_cc| Ok(Box::<WireStepApp>::default())),
+        Box::new(|cc| {
+            configure_dark_theme(&cc.egui_ctx);
+            Ok(Box::<WireStepApp>::default())
+        }),
     )
 }
 
@@ -97,5 +119,48 @@ mod tests {
     fn frame_budget_timer_uses_std_instant_cleanly() {
         let start = std::time::Instant::now();
         assert!(frame_elapsed_ms(start) >= 0.0);
+    }
+
+    #[test]
+    fn embedded_app_icon_decodes_as_256x256_transparent_rgba() {
+        let icon = load_app_icon().expect("embedded PNG icon should decode cleanly");
+        assert_eq!(icon.width, 256);
+        assert_eq!(icon.height, 256);
+        assert_eq!(icon.rgba.len(), 256 * 256 * 4);
+        assert_eq!(icon.rgba[3], 0, "top-left corner must be transparent");
+
+        let (pixels, remainder) = icon.rgba.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        assert!(
+            pixels.iter().any(|px| px[3] > 0),
+            "icon must contain visible non-transparent pixels"
+        );
+    }
+
+    #[test]
+    fn dark_theme_lock_ignores_light_system_theme_and_sets_window_chrome_dark() {
+        let ctx = egui::Context::default();
+        configure_dark_theme(&ctx);
+
+        let light_os_input = egui::RawInput {
+            system_theme: Some(egui::Theme::Light),
+            ..egui::RawInput::default()
+        };
+        let first_frame = ctx.run(light_os_input.clone(), |ctx| {
+            assert_eq!(ctx.theme(), egui::Theme::Dark);
+        });
+        assert_eq!(
+            first_frame.viewport_output[&egui::ViewportId::ROOT]
+                .commands
+                .as_slice(),
+            [egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark)].as_slice()
+        );
+
+        let second_frame = ctx.run(light_os_input, |ctx| {
+            assert_eq!(ctx.theme(), egui::Theme::Dark);
+        });
+        assert!(second_frame.viewport_output[&egui::ViewportId::ROOT]
+            .commands
+            .is_empty());
     }
 }
