@@ -89,9 +89,36 @@ quadrantChart
 
 ---
 
-## 3. References & Official Sources
+## 3. MVP Functional & Non-Functional Requirements
 
-### 3.1. Academic Literature
+### 3.1. Functional Requirements (`FR1`–`FR8`)
+
+| ID | Functional Requirement | MVP Scope Summary | Explicit Scope Boundary | Verification |
+| :--- | :--- | :--- | :--- | :--- |
+| **FR1** | Declarative `.toml` v1 scenarios & command logs | Load and validate topologies (`simulation`, `nodes`, `links`, `traffic`) and replayable `CommandLog` sessions (`schema_version = 1`, `deny_unknown_fields`), with *Reload* support in `wirestep-gui`. | No visual CRUD topology editor or GUI-to-TOML save in MVP | `des_and_nodes.rs`, scenarios E1–E4 |
+| **FR2** | Deterministic DES core, link physics & finite queues | Process events in total order `(SimTime(u64 ns), seq: u64)` with seeded `ChaCha8Rng`, modeling full-duplex links with integer $t_{\text{tx}} = \max(1, \lceil L \cdot 8 \cdot 10^9 / R \rceil)\text{ ns}$, $d_{\text{prop}} \ge 0$, probabilistic loss, and `QueueDiscipline` (`Pfifo` with `queue_packets` tail-drop). | No synthetic link jitter and no half-duplex CSMA/CD | `des_and_nodes.rs`, E2 analytical $D/D/1/K$ & Linux `tc htb+pfifo` |
+| **FR3** | RFC-compliant binary L2/L3/L4 codecs & header tree | Implement custom binary codecs for Ethernet II (14 B, 60 B IEEE 802.3 minimum padding), ARP (RFC 826), IPv4 (RFC 791/1812, 20 B, 1500 B MTU, RFC 1071 checksum + TTL decrement recalculation), ICMPv4 (RFC 792 with 20+8 B payload and error-on-error suppression), UDP (RFC 768 with 12 B pseudo-header checksum and `0x0000 -> 0xFFFF`), plus shared `proto::decode::decode_frame`. | No IPv6, IPv4 options/fragmentation, 802.1Q VLANs, or TCP | `proto_oracle.rs` (`etherparse 0.17` oracle), `verify_pcap.sh` (`tshark`), E1–E3 |
+| **FR4** | `Host`, `Switch L2`, and `Router L3` state machines | Implement `Host` (shared `ArpTable`, `ping`, ICMP `traceroute` matching `traceroute -I`, UDP CBR/burst), `Switch L2` (store-and-forward, MAC learning, `MacAgingSweep`, unicast/flooding), and `Router L3` (LPM via `ipnet::Ipv4Net` including `0.0.0.0/0`, TTL decrement, per-interface `ArpTable`, RFC 792 ICMP errors). | No STP, RIP/OSPF, DHCP, or DNS | `des_and_nodes.rs`, E1 (cold/warm ARP & `traceroute -I`), E2, E3 |
+| **FR5** | Streaming `.pcap` and CSV metrics export | Provide `TraceSink` with `PcapSink` (`LINKTYPE_ETHERNET`, nanosecond header `0xa1b23c4d`, scoped to a single link/interface), `CsvSink` (`packets.csv`, `queue_series.csv`, `summary.csv` with L2 throughput, L4 goodput, mean/p95 latency, RFC 3550 jitter, and drop rate), and `NullSink`. | Single-link `.pcap` per export (multi-interface `.pcapng` deferred to future releases) | `verify_pcap.sh` (`tshark` strict checksum checks = 0 errors), E1–E4 |
+| **FR6** | Headless CLI (`wirestep-cli`) | Expose `run` (scenario, `--commands`, `--seed`, `--pcap-link`/`--pcap-out`, `--csv-dir`) and `bench` (`--repeats` over `NullSink`) for batch experiments, `ping`/`traceroute` output, and scalability benchmarks. | Pure headless execution with zero GUI dependencies | `cli_contract.rs`, E1–E4 (10 / 100 / 1,000 nodes in E4) |
+| **FR7** | Native desktop GUI (`wirestep-gui`), log time scale & rewind | Render a 2D canvas (*pan*, *zoom*, visual node dragging, link up/down and queue bars), animate leading/trailing packet edges, provide `Play/Pause/Step/Reset`, logarithmic speed (`10 µs/s`–`100 ms/s`), and a timeline scrubber re-simulating deterministically from $t=0$ over `CommandLog` to any $t_{\text{view}}$. | No in-memory snapshot database or force-directed auto-layout | `playback_logic.rs`, GUI E2E smoke checklist, E4 GUI footprint |
+| **FR8** | Live inspection at $t_{\text{view}}$ & runtime commands | Inspect any packet's L2/L3/L4 header tree + hex dump (`proto::decode`), node MAC/ARP/route tables and per-port queue plot (`NodeView`/`LinkView` + `egui_plot`), trigger runtime commands (`CutLink`, `RestoreLink`, `InjectPing`, `InjectTraceroute`, `StartUdp`) with future-log truncation when rewound, and export `.pcap` via native file dialogs (`rfd`). | Topology remains immutable during simulation (edits go via `.toml` + *Reload*) | `des_and_nodes.rs`, `playback_logic.rs`, E3, GUI E2E checklist |
+
+### 3.2. Non-Functional Requirements (`NFR1`–`NFR5`)
+
+| ID | Non-Functional Requirement | Measurable Target / Design Constraint | Verification |
+| :--- | :--- | :--- | :--- |
+| **NFR1** | Strict determinism & mechanical CI enforcement | Identical `.toml`, `seed`, and `CommandLog` inputs must yield byte-identical CSV and `.pcap` outputs. Crate-local `crates/wirestep-core/clippy.toml` (with no workspace-root `clippy.toml`) forbids `HashMap`, `HashSet`, `Instant`, `SystemTime`, `ThreadRng`, `rand::thread_rng`, `rand::random`, and `SeedableRng::from_entropy` in `wirestep-core` only. | `cargo clippy --workspace --all-targets -- -D warnings`, `workspace_deps_smoke.rs`, `des_and_nodes.rs` |
+| **NFR2** | Strict input validation & L2 broadcast storm protection | Malformed `.toml` files, `schema_version != 1`, unknown keys, zero bandwidth/queue limits, IP/MAC collisions, or UDP payloads exceeding 1500 B MTU fail cleanly with structured errors (zero panics). Hard limits (`max_sim_time_ns`, `max_events`, `max_events_per_ms`) trip `CircuitBreakerTripped` on cyclic L2 topologies without freezing the GUI. | `des_and_nodes.rs`, E3, cyclic L2 topology check |
+| **NFR3** | SemVer public boundary & open-source modularity | 3-crate workspace isolating `wirestep-core` from CLI/GUI dependencies (`etherparse` strictly in `[dev-dependencies]`), curated `pub` facade with `pub(crate)` internals, `#[non_exhaustive]` on evolving public enums, leaf-module confinement for `toml`/`pcap-file`/`csv` (`scenario.rs`, `export/`), and full OSS documentation (`LICENSE-*`, `README`, `CONTRIBUTING`, `ARCHITECTURE`, `CHANGELOG`). | `workspace_deps_smoke.rs`, manifest tests, CI |
+| **NFR4** | Bounded memory & smooth 60 FPS UI | CLI sinks stream in $O(1)$ RAM relative to total simulated packets (`PcapSink`, `CsvSink`, `NullSink`). Single-threaded `wirestep-gui` enforces a 4–6 ms/frame simulation budget (`std::time::Instant`), bounds `GuiFrameBuffer` to 4,096 frames, debounces scrubber seeks, and flags seeks exceeding 50 ms. | E4 (`wirestep-gui --release` RSS/startup & `wirestep-cli bench` 10/100/1,000 nodes), `playback_logic.rs` |
+| **NFR5** | Cross-platform portability & reproducible validation harness | Builds cleanly on stable Rust (edition 2021) across Windows and Linux with zero native C `libpcap` dependency, frozen `Cargo.lock` with aligned `egui`/`eframe`/`egui_plot 0.29`, LF line endings (`.gitattributes`), and an idempotent Linux validation preflight (`validation/check_ubuntu_vm.sh`). | GitHub Actions CI (Linux + Windows), `cargo tree -d`, `validation/check_ubuntu_vm.sh`, E1–E4 |
+
+---
+
+## 4. References & Official Sources
+
+### 4.1. Academic Literature
 
 1. J. Gomez, E. F. Kfoury, J. Crichigno, and G. Srivastava, "A Survey on Network Simulators, Emulators, and Testbeds Used for Research and Education," *Computer Networks*, Elsevier, 2023. DOI: [10.1016/j.comnet.2023.110054](https://doi.org/10.1016/j.comnet.2023.110054) (OpenAlex: [W4387399999](https://openalex.org/W4387399999)).
 2. E. Weingärtner, H. vom Lehn, and K. Wehrle, "A Performance Comparison of Recent Network Simulators," in *IEEE International Conference on Communications (ICC)*, 2009. DOI: [10.1109/icc.2009.5198657](https://doi.org/10.1109/icc.2009.5198657) (OpenAlex: [W2137137455](https://openalex.org/W2137137455)).
@@ -110,7 +137,7 @@ quadrantChart
 15. J. Ahrenholz, C. B. Danilov, T. R. Henderson, and J. H. Kim, "CORE: A real-time network emulator," in *IEEE Military Communications Conference (MILCOM)*, 2008. DOI: [10.1109/milcom.2008.4753614](https://doi.org/10.1109/milcom.2008.4753614) (OpenAlex: [W2165855437](https://openalex.org/W2165855437)).
 16. J. Ahrenholz, "Comparison of CORE network emulation platforms," in *IEEE Military Communications Conference (MILCOM)*, 2010. DOI: [10.1109/milcom.2010.5680218](https://doi.org/10.1109/milcom.2010.5680218) (OpenAlex: [W1979908518](https://openalex.org/W1979908518)).
 
-### 3.2. Official Project Documentation & Repositories
+### 4.2. Official Project Documentation & Repositories
 
 * **Cisco Packet Tracer:** Cisco Networking Academy - https://www.netacad.com/
 * **GNS3:** Official Documentation (`GPLv3`) - https://docs.gns3.com/
