@@ -21,9 +21,77 @@ Seven reference tools spanning the main paradigms in networking education and re
 
 ---
 
-## 2. References & Official Sources
+## 2. Operational Gap Analysis
 
-### 2.1. Academic Literature
+Classifying existing platforms along the simulation-versus-emulation spectrum [1] shows that no single tool simultaneously provides interactive visual inspection, quantitative discrete-event determinism, and privilege-free portability for L2/L3 networking labs:
+
+* **Proprietary closed simulators (Cisco Packet Tracer):** although effective for introductory visual pedagogy [3], [4], they impose closed licensing with mandatory account sign-in, binary `.pkt` files incompatible with Git workflows, and opaque internal queue and timer behavior that cannot be audited or checked against queueing theory.
+* **Headless quantitative DES engines (`ns-3`):** set the benchmark for discrete-event fidelity, repeatability, and `.pcap` tracing [2], [9], [10], yet require writing C++/Python programs, compiling multi-gigabyte Linux-centric toolchains, and inspecting results post-mortem via traces or offline animators such as *NetAnim*.
+* **Linux-kernel, container, and hypervisor emulators (GNS3, Mininet, Kathará, CORE):** execute real network stacks and production routing daemons [5], [7], [13], [15], but require elevated OS privileges (`root`/`CAP_NET_ADMIN`), Docker daemons, or virtual machines with higher memory consumption [6], [8], [14], [16]. Because they run in wall-clock real time under the OS scheduler, they do not offer a deterministic microsecond logical clock or interactive rewind over exact internal node tables.
+* **Lightweight visual teaching tools (Filius):** remove installation friction and support exploratory learning of basic Internet concepts [11], [12], but abstract away link physics and protocol fidelity: they do not model configurable finite FIFO queues with tail-drop, nanosecond-resolution serialization timing, or standard `.pcap` export for Wireshark.
+
+**`wirestep`'s niche:** `wirestep` fills this gap with a decoupled, open-source Rust architecture combining (1) an auditable deterministic DES core modeling exact $t_{\text{tx}}$, $d_{\text{prop}}$, and finite `pfifo` queues, (2) Git-friendly declarative `.toml` scenarios and replayable command logs, (3) streaming `.pcap` (`tshark`-verified) and CSV export for analytical $D/D/1/K$ and Linux `tc` cross-validation, and (4) a privilege-free native desktop GUI featuring a logarithmic time scale and deterministic rewind from $t=0$.
+
+### 2.1. Visual Positioning on an Auditable Rubric
+
+To keep positioning transparent rather than arbitrary, each tool is scored across **3 orthogonal dimensions from 0 to 4** (12 binary criteria derived directly from Section 1):
+
+* **X-Axis - Quantitative DES Rigor & Validation (0–4):** `X1` deterministic DES logical clock; `X2` first-class link bandwidth, propagation delay, and finite queue parameters; `X3` standard `.pcap` export verifiable in Wireshark/`tshark`; `X4` open-source auditable protocol stack and queue implementation without proprietary firmware.
+* **Y-Axis - Visual Interactivity & Time Control (0–4):** `Y1` interactive real-time GUI canvas; `Y2` live packet-in-flight animation on links; `Y3` built-in visual header and internal node table inspection; `Y4` logarithmic microsecond/millisecond time scaling with deterministic rewind (*scrubber*).
+* **Z-Dimension - Lightweight Portability & Open Reproducibility (0–4):** `Z1` 100% open-source license with no account login or proprietary images; `Z2` native Windows and Linux execution without `root`/`CAP_NET_ADMIN`, VMs, or Docker; `Z3` low disk/RAM footprint (no hypervisors, OS/container images, or multi-GB C++ builds); `Z4` plain-text scenarios suited for clean `git diff`.
+
+| Tool | Paradigm | X-Axis (0-4) | Y-Axis (0-4) | Z-Dim (0–4) | Coordinates `[x, y]` |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| **Cisco Packet Tracer** | ⚪ Proprietary closed | 0 *(0+0+0+0)* | 3 *(1+1+1+0)* | 1 *(0+1+0+0)* | `[0.14, 0.68]` |
+| **Filius** | 🟢 Open didactic | 1 *(0+0+0+1)* | 3 *(1+1+1+0)* | 3 *(1+1+1+0)* | `[0.32, 0.68]` |
+| **GNS3** | 🟣 Emulator (VM/Linux) | 1 *(0+0+1+0)* | 1 *(1+0+0+0)* | 1 *(0+0+0+1)* | `[0.32, 0.32]` |
+| **Kathará** | 🟣 Emulator (Docker) | 2 *(0+0+1+1)* | 0 *(0+0+0+0)* | 2 *(1+0+0+1)* | `[0.50, 0.14]` |
+| **Mininet** | 🟣 Emulator (Linux) | 3 *(0+1+1+1)* | 0 *(0+0+0+0)* | 3 *(1+0+1+1)* | `[0.68, 0.14]` |
+| **CORE** | 🟣 Emulator (Linux) | 3 *(0+1+1+1)* | 1 *(1+0+0+0)* | 3 *(1+0+1+1)* | `[0.68, 0.32]` |
+| **`ns-3`** | 🔵 DES simulator (*headless*) | 4 *(1+1+1+1)* | 0 *(0+0+0+0)* | 2 *(1+0+0+1)* | `[0.86, 0.14]` |
+| **`wirestep` (MVP target)** | 🟠 **Native interactive DES** | **4** *(1+1+1+1)* | **4** *(1+1+1+1)* | **4** *(1+1+1+1)* | **`[0.86, 0.86]`** |
+
+```mermaid
+---
+config:
+  quadrantChart:
+    chartWidth: 720
+    chartHeight: 540
+    pointTextPadding: 18
+    pointLabelFontSize: 14
+    quadrantLabelFontSize: 15
+    xAxisLabelFontSize: 14
+    yAxisLabelFontSize: 14
+    titleFontSize: 19
+  themeVariables:
+    quadrantInternalBorderStrokeFill: "#334155"
+    quadrantExternalBorderStrokeFill: "#475569"
+---
+quadrantChart
+    title wirestep SOTA Positioning (X, Y, Z)
+    x-axis "Low DES rigor" --> "High DES rigor & .pcap"
+    y-axis "CLI / headless" --> "GUI + time-travel"
+    quadrant-1 "Operational gap (wirestep)"
+    quadrant-2 "Visual didactic (no DES rigor)"
+    quadrant-3 "Heavy emulation / non-DES"
+    quadrant-4 "Quantitative / CLI without live GUI"
+    "Packet Tracer (Z=1)": [0.14, 0.68] radius: 6, color: #CBD5E1, stroke-color: #F8FAFC, stroke-width: 2px
+    "Filius (Z=3)": [0.32, 0.68] radius: 13, color: #22C55E, stroke-color: #86EFAC, stroke-width: 2px
+    "GNS3 (Z=1)": [0.32, 0.32] radius: 6, color: #A855F7, stroke-color: #D8B4FE, stroke-width: 2px
+    "Kathará (Z=2)": [0.50, 0.14] radius: 9, color: #A855F7, stroke-color: #D8B4FE, stroke-width: 2px
+    "Mininet (Z=3)": [0.68, 0.14] radius: 13, color: #A855F7, stroke-color: #D8B4FE, stroke-width: 2px
+    "CORE (Z=3)": [0.68, 0.32] radius: 13, color: #A855F7, stroke-color: #D8B4FE, stroke-width: 2px
+    "ns-3 (Z=2)": [0.86, 0.14] radius: 9, color: #3B82F6, stroke-color: #93C5FD, stroke-width: 2px
+    "wirestep MVP (Z=4)": [0.86, 0.86] radius: 16, color: #F97316, stroke-color: #FDBA74, stroke-width: 3px
+```
+
+*Linear axis mapping: $u = 0.14 + 0.18 \cdot \text{score}$. Bubble radius encodes `Z` (`Z=1..4` → `6`, `9`, `13`, `16` px) and bubble color matches the **Paradigm** column in the table above.*
+
+---
+
+## 3. References & Official Sources
+
+### 3.1. Academic Literature
 
 1. J. Gomez, E. F. Kfoury, J. Crichigno, and G. Srivastava, "A Survey on Network Simulators, Emulators, and Testbeds Used for Research and Education," *Computer Networks*, Elsevier, 2023. DOI: [10.1016/j.comnet.2023.110054](https://doi.org/10.1016/j.comnet.2023.110054) (OpenAlex: [W4387399999](https://openalex.org/W4387399999)).
 2. E. Weingärtner, H. vom Lehn, and K. Wehrle, "A Performance Comparison of Recent Network Simulators," in *IEEE International Conference on Communications (ICC)*, 2009. DOI: [10.1109/icc.2009.5198657](https://doi.org/10.1109/icc.2009.5198657) (OpenAlex: [W2137137455](https://openalex.org/W2137137455)).
@@ -42,7 +110,7 @@ Seven reference tools spanning the main paradigms in networking education and re
 15. J. Ahrenholz, C. B. Danilov, T. R. Henderson, and J. H. Kim, "CORE: A real-time network emulator," in *IEEE Military Communications Conference (MILCOM)*, 2008. DOI: [10.1109/milcom.2008.4753614](https://doi.org/10.1109/milcom.2008.4753614) (OpenAlex: [W2165855437](https://openalex.org/W2165855437)).
 16. J. Ahrenholz, "Comparison of CORE network emulation platforms," in *IEEE Military Communications Conference (MILCOM)*, 2010. DOI: [10.1109/milcom.2010.5680218](https://doi.org/10.1109/milcom.2010.5680218) (OpenAlex: [W1979908518](https://openalex.org/W1979908518)).
 
-### 2.2. Official Project Documentation & Repositories
+### 3.2. Official Project Documentation & Repositories
 
 * **Cisco Packet Tracer:** Cisco Networking Academy - https://www.netacad.com/
 * **GNS3:** Official Documentation (`GPLv3`) - https://docs.gns3.com/
