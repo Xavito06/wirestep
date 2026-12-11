@@ -1,44 +1,53 @@
 # Changelog
 
-All notable changes to `wirestep` will be documented in this file.
+All notable changes to `wirestep` are documented in this file (see [README.md](README.md) for project overview and current status).
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Versioning & Schema Compatibility Policy
 
-* **Pre-1.0 (`0.x.y`):** Minor versions (`0.1.0`, `0.2.0`, `0.3.0`, `0.4.0`) mark major milestone releases along the MVP roadmap. Public APIs in `wirestep-core` already follow curated facade boundaries (`pub` facade / `pub(crate)` internals) and `#[non_exhaustive]` on evolving public enums, though breaking refinements may occur before `1.0.0`.
-* **Stable (`1.0.0+`):** Once `1.0.0` is tagged, public Rust APIs in `wirestep-core` strictly follow SemVer: backwards-compatible additions increment `MINOR`, bug fixes increment `PATCH`, and breaking changes increment `MAJOR`.
-* **TOML `schema_version` policy:** Scenario files (`ScenarioSpec`) and recorded interactive command logs (`CommandLogFile`) carry a mandatory integer `schema_version` field (currently `schema_version = 1`) and deserialize with `#[serde(deny_unknown_fields)]`. Older binaries explicitly reject unknown future schema versions instead of silently ignoring fields; breaking schema changes increment `schema_version`.
+* **Pre-1.0 (`0.x.y`):** Minor versions (`0.1.0`–`0.4.0`) mark MVP milestone releases (patch versions `0.x.y` cover pre-release fixes). In `0.1.0`, `wirestep-core` exports only `CORE_VERSION`; as simulation APIs are introduced in `0.2.0+`, public items will sit behind a `pub` facade with `#[non_exhaustive]` on evolving public enums, though breaking changes may still occur before `1.0.0`.
+* **Stable (`1.0.0+`):** Once `1.0.0` is tagged, public Rust APIs in `wirestep-core` and the `wirestep-cli` CLI contract (subcommands, flags, and exit codes) follow SemVer: backwards-compatible additions increment `MINOR`, backwards-compatible bug fixes increment `PATCH`, and breaking changes increment `MAJOR` (GUI visual layout is outside SemVer).
+* **TOML `schema_version` policy (`0.2.0+`):** Starting when the `.toml` loader ships in `0.2.0`, both scenario and command-log `.toml` files will require an explicit integer `schema_version` field (starting at `1`) and reject unknown keys. Breaking schema changes (including new fields rejected by older `0.2.0+` binaries) will increment `schema_version`, and `0.2.0+` binaries will reject unsupported versions with a typed `ScenarioError` (see [CONTRIBUTING.md](CONTRIBUTING.md) for contributor implementation rules).
 
 ---
 
 ## [Unreleased]
 
-### Planned
-* Phase 2 (`0.2.0`): `wirestep-core` deterministic DES engine (`ids`, `clock`, `qdisc::Pfifo`, `link`, `command`, `engine`), read-only `inspect` facade (`NodeView`/`LinkView`), Ethernet II / ARP / IPv4 / ICMPv4 codecs + `proto::decode` + `etherparse` oracle tests, `Host`/`Router`/`ArpTable`, `.toml` v1 loader, and `wirestep-cli` execution (`ping`/`traceroute`).
-* Phase 3 (`0.3.0`): `Switch L2`, finite `Pfifo` tail-drop, UDP codec & CBR/burst generators, streaming `PcapSink` and `CsvSink`, and validation scenarios E2–E4.
-* Phase 4 (`0.4.0`): Native `wirestep-gui` interactive topology canvas, logarithmic timeline, `CommandLog` rewind scrubber, header/table inspector, and L2 broadcast storm circuit breaker UI.
-* Phase 5 (`1.0.0`): Cross-validation against analytical $D/D/1/K$ models and Linux `ip netns`/`tc`/`netem`, reproducible plots, and stable `1.0.0` release.
+_No unreleased changes yet._
 
 ---
 
 ## [0.1.0] - 2026-12-11
 
+Phase 1 workspace scaffolding, determinism lint guard, CI/release automation, Ubuntu preflight script, State-of-the-Art comparison, and repository documentation.
+
 ### Added
-* **Cargo 3-crate workspace (`resolver = "2"`, `edition = "2021"`, MSRV `1.88`):**
-  * `wirestep-core` library with curated `CORE_VERSION` facade, `#![forbid(unsafe_code)]`, core production dependencies, and `etherparse 0.17` isolated strictly in `[dev-dependencies]`.
-  * Crate-local `crates/wirestep-core/clippy.toml` mechanically blocking non-deterministic types and methods (`HashMap`, `HashSet`, `Instant`, `SystemTime`, `ThreadRng`, `rand::thread_rng`, `rand::random`, `rand::SeedableRng::from_entropy`) in `wirestep-core` only.
-  * `wirestep-cli` binary with `clap 4.5` `run` and `bench` command contract and integration tests.
-  * `wirestep-gui` binary with aligned `eframe`/`egui`/`egui_plot 0.29` and `rfd 0.15`, embedded 256×256 brand icon, dark theme lock, `std::time::Instant` frame-time helper, and headless unit tests.
-  * Frozen `Cargo.lock` and LF-enforcing `.gitattributes`.
+* **Cargo 3-crate workspace (`resolver = "2"`, `edition = "2021"`, `rust-version = "1.88"`, `#![forbid(unsafe_code)]` on all three crate roots):**
+  * `wirestep-core` library with `CORE_VERSION` constant export, declared `[dependencies]` (`serde`, `toml`, `ipnet`, `pcap-file`, `rand`, `rand_chacha`, `csv`, `thiserror`), `etherparse 0.17` isolated in `[dev-dependencies]` as a future codec test oracle, and [`crates/wirestep-core/tests/workspace_deps_smoke.rs`](crates/wirestep-core/tests/workspace_deps_smoke.rs) (6 tests verifying `CORE_VERSION`, `wirestep-core` manifest isolation from CLI/GUI/`etherparse`, crate-local `clippy.toml` rules without a workspace-root config, and `etherparse`/`pcap-file`/`ipnet`/`ChaCha8Rng` smoke paths).
+  * Crate-local [`crates/wirestep-core/clippy.toml`](crates/wirestep-core/clippy.toml) configuring `disallowed-types`/`disallowed-methods` (`std::collections::HashMap`, `std::collections::HashSet`, `std::time::Instant`, `std::time::SystemTime`, `rand::rngs::ThreadRng`, `rand::thread_rng`, `rand::random`, `rand::SeedableRng::from_entropy`), enforced as errors in CI via `-D warnings` while keeping `std::time::Instant` available to `wirestep-gui`.
+  * `wirestep-cli` binary using `clap ^4.5`, with Phase 1 `run`/`bench` contract stubs (`--help`/`--version` exit `0`; valid stub invocations print a Phase 2 notice to `stderr` and exit `2`, sharing `clap`'s exit code until Phase 2) and [`crates/wirestep-cli/tests/cli_contract.rs`](crates/wirestep-cli/tests/cli_contract.rs) integration tests.
+  * `wirestep-gui` Phase 1 desktop shell on matching `eframe`/`egui`/`egui_plot 0.29` and `rfd 0.15` (native file dialogs), with embedded 256×256 window icon (`assets/brand/` also ships dark/light SVG brand lockups), dark theme lock, display-only `.toml` path picker, empty plot, `std::time::Instant` frame-time helper, and headless unit tests.
+  * Committed `Cargo.lock` and LF-enforcing [`.gitattributes`](.gitattributes).
 * **CI, releases & Linux validation preflight:**
-  * `.github/workflows/ci.yml` running `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and Windows release build across Ubuntu Linux and Windows.
-  * `.github/workflows/release.yml` building and publishing cross-platform Linux (`.tar.gz`) and Windows (`.zip`) release archives plus `SHA256SUMS.txt` on `v*` tags.
-  * Idempotent `validation/check_ubuntu_vm.sh` preflight verifying `ip`, `tc`, separated `htb+pfifo` and `netem`, `tcpdump`, `tshark`, `matplotlib`, and Linux GUI development headers.
-* **Documentation & open-source hygiene:**
-  * `docs/sota_comparison.md` covering 7 reference tools (`Cisco Packet Tracer`, `GNS3`, `Mininet`, `ns-3`, `Filius`, `Kathará`, `CORE`) with 16 verified academic citations, 3D rubric positioning chart, and MVP `FR1–FR8`/`NFR1–NFR5` requirements.
-  * Dual license texts (`LICENSE-MIT`, `LICENSE-APACHE`), `README.md`, `CONTRIBUTING.md`, `ARCHITECTURE.md`, and `CHANGELOG.md`.
+  * [`.github/workflows/ci.yml`](.github/workflows/ci.yml) running `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` on Ubuntu Linux and Windows, plus `cargo fmt --all -- --check` on Ubuntu and `cargo build --workspace --release` on Windows.
+  * [`.github/workflows/release.yml`](.github/workflows/release.yml) building and publishing Linux x86_64 (`.tar.gz`) and Windows x86_64 (`.zip`) GitHub Release archives (packaging `wirestep-cli` and `wirestep-gui` binaries) plus `SHA256SUMS.txt` on `v*` tags.
+  * [`validation/check_ubuntu_vm.sh`](validation/check_ubuntu_vm.sh) Ubuntu VM preflight script (requiring root/`sudo`) checking `ip`, `tc`, `tcpdump`, `tshark`, `python3`, `matplotlib`, and `pkg-config` (`gtk+-3.0`, `xkbcommon` development libraries for full-workspace builds), and exercising a temporary `ip netns` `veth` pair with separated `tc htb+pfifo` and `netem` qdiscs plus `tc -s -j` JSON stats (cleaned up on exit).
+* **Documentation & licensing:**
+  * [`docs/sota_comparison.md`](docs/sota_comparison.md) covering 7 reference tools (Cisco Packet Tracer, GNS3, Mininet, `ns-3`, Filius, Kathará, CORE) with 15 academic references, a 12-criterion (3-dimension) rubric and positioning chart, and MVP `FR1–FR8`/`NFR1–NFR5` requirements.
+  * Dual licenses ([`LICENSE-MIT`](LICENSE-MIT), [`LICENSE-APACHE`](LICENSE-APACHE)), [`README.md`](README.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), and `CHANGELOG.md`.
+
+---
+
+## Planned Roadmap
+
+High-level upcoming milestones (see [README.md#project-status](README.md#project-status) and [ARCHITECTURE.md](ARCHITECTURE.md) for architecture and details):
+
+* **Phase 2 (`0.2.0`):** `wirestep-core` deterministic Discrete-Event Simulation (DES) engine, streaming trace and read-only inspection APIs, Ethernet II / ARP / IPv4 / ICMPv4 codecs (`etherparse` differential oracle tests), `Host`/`Router`, `.toml` v1 scenario and `CommandLog` loader, `wirestep-cli` `run`/`bench` (and `--commands`) execution, and routing/ARP scenario `E1`.
+* **Phase 3 (`0.3.0`):** L2 switch, finite `pfifo` tail-drop congestion modeling, core L2 broadcast-storm circuit breaker, UDP codec and Constant Bit Rate (CBR)/burst traffic generators, streaming `PcapSink`/`CsvSink` exporters connected to `wirestep-cli` export flags, and congestion (`E2`), fault-injection/storm (`E3`), and scalability (`E4`) validation scenarios.
+* **Phase 4 (`0.4.0`):** Native `wirestep-gui` interactive topology canvas, logarithmic playback speed scale, `CommandLog` rewind scrubber, packet/table inspectors, and circuit-breaker status UI.
+* **Phase 5 (`1.0.0`):** Cross-validation against analytical D/D/1/K queueing models and Linux `ip netns`/`tc`/`netem`, script-generated validation plots, and the stable `1.0.0` MVP release.
 
 [Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/Xavito06/wirestep/releases/tag/v0.1.0

@@ -1,12 +1,14 @@
 # `wirestep` Architecture & Extension Guide
 
-This document describes the 3-crate workspace layout, module dependency boundaries, core design invariants, and concrete *in-tree* recipes for extending `wirestep`.
+`wirestep` is a deterministic, packet-level Discrete-Event Simulation (DES) network simulator currently at `v0.1.0` Phase 1 scaffolding (see [README.md](README.md) for overview and setup). This document describes the 3-crate Cargo workspace layout, crate and internal module dependency boundaries, core design invariants, and in-tree extension blueprints.
+
+> **Implementation Status (`v0.1.0` — Phase 1 Scaffolding):** The repository currently implements the 3-crate workspace, crate-root `#![forbid(unsafe_code)]`, `wirestep_core::CORE_VERSION`, crate-local Clippy determinism lints, `wirestep-cli` contract stubs, and the `wirestep-gui` desktop shell. Sections 1–4 document active `v0.1.0` boundaries and checks alongside the **target architecture** planned for Phases 2–4 (`v0.2.0`–`v0.4.0`), with Phase 5 (`v1.0.0`) Linux and analytical cross-validation noted where referenced (see [README.md#project-status](README.md#project-status)).
 
 ---
 
-## 1. High-Level Component Architecture
+## 1. High-Level Target Component Architecture
 
-`wirestep` decouples the pure deterministic simulation library (`wirestep-core`) from its headless CLI (`wirestep-cli`) and native desktop UI (`wirestep-gui`). Both frontends talk only to the curated public facade exported by `wirestep-core/src/lib.rs`.
+`wirestep` decouples its deterministic simulation library (`wirestep-core`) from its headless CLI (`wirestep-cli`) and native desktop UI (`wirestep-gui`). `crates/wirestep-core/src/lib.rs` exposes a curated `pub` facade while keeping internal engine and device storage `pub(crate)`. In Phases 2–3, this facade will expose `Engine` construction from a loaded configuration, borrowed `&mut dyn TraceSink` / `MultiSink` event streaming, horizon/time stepping, `CommandLog` interventions and rewind, and read-only `inspect_node` / `inspect_link` snapshots.
 
 ```mermaid
 ---
@@ -18,30 +20,31 @@ config:
 ---
 flowchart TD
     TOML["Scenario (.toml v1)"]:::input
+    CMDFILE["CommandLogFile (.toml v1)"]:::input
     CLI["wirestep-cli (headless)"]:::frontend
     GUI["wirestep-gui (eframe / egui)"]:::frontend
-    CMD["CommandLog (.toml v1)"]:::input
-    CORE["wirestep-core (DES · proto · node · inspect)"]:::core
-    SINK(["TraceSink (streaming)"]):::sink
+    CORE["wirestep-core (Engine · CommandLog · DES · proto · node)"]:::core
+    SINK(["TraceSink / MultiSink"]):::sink
     PCAP["PcapSink (.pcap)"]:::output
-    CSV["CsvSink (.csv)"]:::output
+    CSV["CsvSink (CSV dir)"]:::output
     NULL["NullSink (bench)"]:::output
-    BUF["GuiFrameBuffer (GUI)"]:::output
+    BUF["GuiFrameBuffer (wirestep-gui TraceSink)"]:::output
 
     TOML -->|"run / bench"| CLI
+    CMDFILE -.->|"--commands (optional)"| CLI
     TOML -->|"Open / Reload"| GUI
+    CMDFILE <-.->|"Import / export"| GUI
 
-    CLI -->|"Executes"| CORE
-    CLI -.->|"--commands (optional)"| CMD
-    GUI -->|"CutLink · Ping · Seek"| CMD
-    GUI -.->|"NodeView / LinkView"| CORE
-    CMD -->|"Re-simulates from t=0"| CORE
+    CLI -->|"Load & run"| CORE
+    GUI -->|"Load · Step · Seek · CutLink · InjectPing"| CORE
+    CORE -.->|"NodeView / LinkView"| GUI
 
     CORE --> SINK
     SINK --> PCAP
     SINK --> CSV
     SINK --> NULL
     SINK --> BUF
+    BUF -.->|"Reads rolling window"| GUI
 
     classDef input fill:#1E293B,stroke:#64748B,stroke-width:1.5px,color:#F1F5F9
     classDef frontend fill:#1E293B,stroke:#0891B2,stroke-width:1.5px,color:#F8FAFC
@@ -51,69 +54,91 @@ flowchart TD
     linkStyle default stroke:#64748B,stroke-width:1.5px
 ```
 
+*Edge semantics (target architecture): solid arrows denote primary execution or streaming data flow; dashed arrows denote optional file I/O, read-only state projections, or reads from bounded UI buffers. `PcapSink`, `CsvSink`, and `NullSink` will live in `wirestep-core`; `GuiFrameBuffer` will implement `TraceSink` in `wirestep-gui`.*
+
 ---
 
 ## 2. Crate & Module Boundaries
 
-| Path | Visibility / Role | Allowed External I/O Deps |
-| :--- | :--- | :--- |
-| `crates/wirestep-core/src/lib.rs` | Curated public API facade (`pub`); hides internal engine/node storage behind `pub(crate)`. | None directly |
-| `crates/wirestep-core/src/proto/` | Stateless RFC binary codecs (`ethernet`, `arp`, `ipv4`, `icmp`, `udp`) and shared header tree decoder (`decode.rs`). | `thiserror` (`etherparse` only in `[dev-dependencies]`) |
-| `crates/wirestep-core/src/des/` | Deterministic DES kernel: `ids.rs`, `clock.rs` (`SimTime(u64 ns)` + `(time_ns, seq)` + `NodeTimer`), `qdisc.rs`, `link.rs`, `command.rs`, `engine.rs`. | `serde`, `rand`, `rand_chacha` (**never** `toml`, `pcap-file`, `csv`) |
-| `crates/wirestep-core/src/node/` | Network device state machines (`host`, `switch`, `router`, shared `arp_table`) behind uniform `Node::on_frame` / `Node::on_timer`. | `ipnet` (**never** `toml`, `pcap-file`, `csv`) |
-| `crates/wirestep-core/src/inspect.rs` | Read-only snapshots (`NodeView`, `LinkView`) returned by `Engine::inspect_node` and `Engine::inspect_link`. | None |
-| `crates/wirestep-core/src/trace.rs` | Streaming `TraceSink` trait, `#[non_exhaustive] pub enum TraceEvent` / `DropReason`, `NullSink`, `MultiSink`. | None |
-| `crates/wirestep-core/src/scenario.rs` | **Leaf module:** versioned `.toml` (`schema_version = 1`, `deny_unknown_fields`) parser/validator for `ScenarioSpec` and `CommandLogFile`. | `serde`, `toml`, `ipnet`, `thiserror` |
-| `crates/wirestep-core/src/export/` | **Leaf module:** $O(1)$-RAM streaming `PcapSink` (`pcap.rs`) and `CsvSink` (`csv.rs`). | `pcap-file`, `csv` |
-| `crates/wirestep-cli/` | Headless `run` and `bench` binary. | `wirestep-core`, `clap` |
-| `crates/wirestep-gui/` | Single-threaded native desktop app (4–6 ms/frame budget via `std::time::Instant`). | `wirestep-core`, `eframe`, `egui`, `egui_plot`, `rfd` |
+| Path | Status | Visibility / Role | Allowed Crate Dependencies |
+| :--- | :--- | :--- | :--- |
+| `crates/wirestep-core/src/lib.rs` | `v0.1.0` (`CORE_VERSION`) · Phase 2 facade | Public API facade (`pub`); hides internal engine and node storage behind `pub(crate)`. | None (re-exports public API items from internal submodules) |
+| `crates/wirestep-core/src/proto/` | Planned (Phase 2; UDP in Phase 3) | Stateless binary codecs (`ethernet`, `arp`, `ipv4`, `icmp`, `udp`) and header tree decoder (`decode.rs`). | `thiserror` (`etherparse` only in `[dev-dependencies]`) |
+| `crates/wirestep-core/src/des/` | Planned (Phase 2) | Deterministic DES kernel: `ids.rs` (`NodeId`, `LinkId`, `SimTime(u64)`), `config.rs` (TOML-agnostic topology/link/traffic config), `clock.rs` (`(SimTime, seq: u64)` min-heap + `EventKind::NodeTimer`), `qdisc.rs` (queue disciplines), `link.rs`, `command.rs` (`CommandLog` + `#[non_exhaustive]` `SimCommand`), `engine.rs` (event loop, traffic scheduling, command dispatch). | `serde` (for `des/command.rs`), `rand`, `rand_chacha` (**never** `toml`, `pcap-file`, `csv`, `ipnet`) |
+| `crates/wirestep-core/src/node/` | Planned (Phase 2; Switch in Phase 3) | Closed `Node` enum (`host`, `switch`, `router`, reusable `arp_table` helper) with `Node::on_frame` / `Node::on_timer` / `Node::on_command` (node-scoped command enum mapped by `des/engine.rs`), `NodeTimerKind`, node config types, and returned `NodeAction` effects. | `ipnet` (**never** `toml`, `pcap-file`, `csv`) |
+| `crates/wirestep-core/src/inspect.rs` | Planned (Phase 2) | Read-only snapshots (`NodeView`, `LinkView`) returned by `Engine::inspect_node` and `Engine::inspect_link`. | None |
+| `crates/wirestep-core/src/trace.rs` | Planned (Phase 2) | Streaming `TraceSink` trait, `#[non_exhaustive]` `TraceEvent` and `DropReason`, `NullSink`, and `MultiSink` (borrows `&mut dyn TraceSink` targets). | None |
+| `crates/wirestep-core/src/scenario.rs` | Planned (Phase 2) | **Boundary adapter:** parser/validator (`#[non_exhaustive]` `ScenarioError`) for versioned `.toml` `ScenarioSpec` and `CommandLogFile` inputs (`schema_version = 1`, `deny_unknown_fields`, never combined with `#[serde(flatten)]`; top-level `simulation`, `nodes`, `links`, `traffic` sections per [`docs/sota_comparison.md`](docs/sota_comparison.md#31-functional-requirements-fr1fr8)). | `serde`, `toml`, `ipnet`, `thiserror` |
+| `crates/wirestep-core/src/export/` | Planned (Phase 3) | **Boundary adapter:** streaming $O(1)$-RAM (w.r.t. simulated packet count) `PcapSink` (`pcap.rs`) and `CsvSink` (`csv.rs`, writing `packets.csv`, `queue_series.csv`, `summary.csv` into `--csv-dir`). | `pcap-file`, `csv` |
+| `crates/wirestep-cli/` | `v0.1.0` contract stubs · Phase 2 execution · Phase 3 export | Headless `run` (Phase 2 execution; Phase 3 `.pcap`/CSV export) and `bench` (Phase 2 throughput benchmark with `NullSink`) binary. In `v0.1.0`, `--help`/`--version` (bound to `CORE_VERSION`) exit `0`; valid `run <SCENARIO>` and `bench <SCENARIO>` (`--repeats` default `1`) print a Phase 2 stub notice and exit `2` (verified by [`cli_contract.rs`](crates/wirestep-cli/tests/cli_contract.rs)). | `wirestep-core`, `clap` |
+| `crates/wirestep-gui/` | `v0.1.0` shell · Phase 4 UI | Single-threaded native desktop app. In `v0.1.0`, embeds `assets/brand/wirestep-mark-dark-256.png`, locks dark theme (`egui::Theme::Dark` + OS window chrome), renders a display-only `.toml` picker, empty plot, and frame timer, and includes headless unit tests (covering `CORE_VERSION` title, `.toml` filter, `std::time::Instant`, icon decoding, and dark-theme lock). Phase 4 adds canvas, packet/table inspectors, `GuiFrameBuffer`, and a target 4–6 ms simulation-stepping budget per render frame. | `wirestep-core`, `eframe`, `egui`, `egui_plot`, `rfd` |
+
+### Internal Module Layering (Target `wirestep-core`)
+The internal dependency graph is acyclic at the submodule level:
+* **Base primitives (`proto/`, `des/ids.rs`):** zero imports from sibling simulation modules.
+* **Trace contract (`trace.rs`):** depends only on `des/ids.rs`.
+* **Device layer (`node/`):** depends only on `proto/`, `trace.rs`, and `des/ids.rs`; returns `NodeAction` values so `node/` never imports `des/engine.rs` or `des/command.rs`.
+* **Kernel layer (`des/config.rs`, `des/clock.rs`, `des/qdisc.rs`, `des/link.rs`, `des/command.rs`, `des/engine.rs`):** depends on `des/ids.rs`, `proto/`, `trace.rs`, and `node/`. `des/clock.rs` dispatches `EventKind::NodeTimer` without coupling to protocol internals, `des/config.rs` composes `node/` config structs (keeping `ipnet` out of `des/`), and `des/command.rs` holds `serde`-serializable `CommandLog` types.
+* **Projection & I/O adapters (`inspect.rs`, `scenario.rs`, `export/`):** sit at the crate boundary with **inward-only** dependencies (`inspect.rs -> des/, node/`; `export/ -> trace.rs, des/ids.rs`; `scenario.rs -> des/, node/`). `scenario.rs` translates `.toml` specs (`ScenarioSpec`, `LinkSpec`) into `des/config.rs` types so `des/` never imports `scenario.rs`.
+
+### Workspace-Wide Constraints (Enforced in `v0.1.0`)
+* `#![forbid(unsafe_code)]` is enabled on the crate roots (`src/lib.rs`, `src/main.rs`) of all three crates (`wirestep-core`, `wirestep-cli`, `wirestep-gui`).
+* Root `Cargo.toml` sets `resolver = "2"`, `edition = "2021"`, declares `rust-version = "1.88"`, locks minor series `eframe`/`egui`/`egui_plot = "0.29"` and `rfd = "0.15"` (resolved versions recorded in `Cargo.lock`), and declares pure-Rust `pcap-file` for Phase 3 capture (zero native `libpcap`).
+* [`crates/wirestep-core/tests/workspace_deps_smoke.rs`](crates/wirestep-core/tests/workspace_deps_smoke.rs) runs in `cargo test --workspace` and contains tests verifying: (1) `crates/wirestep-core/Cargo.toml` excludes `clap`, `eframe`, `egui`, `egui_plot`, `rfd`, and `etherparse` from `[dependencies]` while keeping `etherparse` in `[dev-dependencies]`; (2) all 8 disallowed entries in [`crates/wirestep-core/clippy.toml`](crates/wirestep-core/clippy.toml) and the absence of any workspace-root `clippy.toml`/`.clippy.toml`; (3) `wirestep_core::CORE_VERSION`; plus three dependency smoke tests (`etherparse`, `pcap-file`, and `ipnet`/`ChaCha8Rng`).
+* `crates/wirestep-cli/Cargo.toml` omits GUI crates by manifest; [`crates/wirestep-cli/tests/cli_contract.rs`](crates/wirestep-cli/tests/cli_contract.rs) verifies the CLI contract stubs, and `crates/wirestep-gui/src/main.rs` includes headless unit tests validating `std::time::Instant` usage alongside icon decoding and dark-theme lock.
+
+*Build Environment (Linux):* CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and release ([`.github/workflows/release.yml`](.github/workflows/release.yml)) workflows install 7 Linux `apt` packages (`pkg-config`, GTK3, XCB, `xkbcommon`, and OpenSSL development packages) when building the full workspace; see [`README.md#prerequisites`](README.md#prerequisites) for headless `-p wirestep-core -p wirestep-cli` commands and [`validation/check_ubuntu_vm.sh`](validation/check_ubuntu_vm.sh) for Phase 5 Ubuntu VM checks.
 
 ---
 
 ## 3. Core Architectural Invariants
 
-1. **Strict determinism in `wirestep-core`:** events are ordered in a min-heap by `(SimTime(u64 ns), seq: u64)`. Serialization time uses integer `u128` arithmetic:
+Invariant 1's Clippy guard is enforced in `v0.1.0` via `cargo clippy --workspace --all-targets -- -D warnings` in CI (with config presence and entries verified by `workspace_deps_smoke.rs`); the runtime mechanics below govern the target Phases 2–4 implementation.
+
+1. **Strict determinism in `wirestep-core`:** events are ordered in a min-heap by `(SimTime(u64), seq: u64)`, where `SimTime(u64)` is logical time in nanoseconds and `seq` is a monotonically increasing insertion tie-breaker. Serialization time uses integer `u128` arithmetic:
    $$t_{\text{tx}} = \max\!\left(1,\; \left\lceil \frac{L \cdot 8 \cdot 10^9}{R} \right\rceil\right)\;\text{ns}$$
-   Crate-local [`crates/wirestep-core/clippy.toml`](crates/wirestep-core/clippy.toml) mechanically forbids `HashMap`, `HashSet`, `Instant`, `SystemTime`, `ThreadRng`, `rand::thread_rng`, `rand::random`, and `SeedableRng::from_entropy` inside `wirestep-core` without blocking `std::time::Instant` in `wirestep-gui`.
-2. **Leaf-module isolation:** `des/` and `node/` never import `toml`, `pcap-file`, or `csv`. Keeping serialization and capture formats confined to `scenario.rs` and `export/` guarantees that future Cargo feature flags (`default = ["toml", "pcap", "csv"]`) remain backwards-compatible in `v1.x`.
-3. **Immutable topology + `CommandLog` deterministic rewind:** nodes and links live in `Vec<Node>` / `Vec<Link>` indexed by `NodeId` / `LinkId`. Seeking backwards to any $t_{\text{view}}$ replays the base `.toml` scenario and `CommandLog` entries with timestamp $\le t_{\text{view}}$ from $t=0$ — eliminating snapshot memory overhead while keeping GUI tables (`NodeView`/`LinkView`) 100% consistent with in-flight packets.
-4. **Explicit transmission lifecycle & L2 storm protection:** links run `Enqueue -> TxStart -> TxComplete -> FrameArrive` without pre-scheduling queued arrivals on enqueue, allowing `CutLink` to flush queues cleanly. `Engine` enforces `max_sim_time_ns`, `max_events`, and `max_events_per_ms` hard limits, tripping `TraceEvent::CircuitBreakerTripped` on cyclic L2 broadcast storms without freezing the UI.
-5. **Streaming $O(1)$ trace sinks:** `Engine` never retains an unbounded `Vec<TraceEvent>`. Exporters (`PcapSink`, `CsvSink`, `NullSink`) consume events on the fly, and `wirestep-gui` keeps only a bounded rolling frame window (`GuiFrameBuffer`, 4,096 frames).
+   where $L$ is the Ethernet L2 frame length in bytes (with 60 B IEEE 802.3 minimum padding, excluding L1 preamble/SFD/IFG and the 4 B L2 FCS) and $R > 0$ is the link bit rate in bits/s (validated at scenario load time). Probabilistic behavior (such as link loss or traffic generation) uses `rand_chacha::ChaCha8Rng::seed_from_u64(seed)`, where CLI `--seed` overrides the scenario `.toml` seed (falling back to a deterministic default seed when omitted) and re-seeds identically on replay from $t=0$. Crate-local [`crates/wirestep-core/clippy.toml`](crates/wirestep-core/clippy.toml) restricts `std::collections::HashMap`, `std::collections::HashSet`, `std::time::Instant`, `std::time::SystemTime`, `rand::rngs::ThreadRng`, `rand::thread_rng`, `rand::random`, and `rand::SeedableRng::from_entropy` inside `wirestep-core`. Never place a `clippy.toml` or `.clippy.toml` at the workspace root so `wirestep-gui` retains `std::time::Instant`.
+2. **Boundary-module confinement for format I/O:** non-boundary modules (`proto/`, `des/`, `node/`, `inspect.rs`, `trace.rs`) never import `toml`, `pcap-file`, or `csv` (`des/command.rs` may derive `serde` traits without importing TOML). In `v0.1.0`, these crates are unconditional `[dependencies]` in `crates/wirestep-core/Cargo.toml`, so isolation will rely on code review as Phases 2–3 introduce internal submodules. Keeping TOML parsing and capture/CSV formats confined to `scenario.rs` and `export/` preserves the option to gate them behind Cargo feature flags in future releases.
+3. **Fixed topology membership + `CommandLog` deterministic rewind:** topology membership is immutable after load—nodes and links live in `Vec<Node>` / `Vec<Link>` with stable `NodeId` / `LinkId` indices—while runtime operational state (such as a link taken down by `CutLink` or restored by `RestoreLink`) mutates during execution. `CommandLog` (`des/command.rs`) is an in-memory ordered sequence of timestamped interventions (`CutLink`, `RestoreLink`, `InjectPing`, `InjectTraceroute`, `StartUdp`, per FR8 in [`docs/sota_comparison.md`](docs/sota_comparison.md#31-functional-requirements-fr1fr8)), serialized to and loaded from `.toml` via `CommandLogFile` in `scenario.rs`. `Engine` retains the immutable `des/config.rs` initial configuration in memory without re-parsing `.toml`. Seeking backwards to $t_{\text{view}}$ resets `seq` and `ChaCha8Rng` to their $t=0$ initial state and replays that configuration alongside `CommandLog` entries $\le t_{\text{view}}$ in their recorded order (retaining later entries for forward replay, or truncating entries $> t_{\text{view}}$ when a new edit branches the timeline). During interactive rewind, `wirestep-gui` clears `GuiFrameBuffer` before replay so it repopulates with the trailing 4,096 frames up to $t_{\text{view}}$, and `NodeView`/`LinkView` reflect the full replayed state (tables, queues, links, and in-flight frames) at $t_{\text{view}}$. File-writing sinks (`PcapSink`, `CsvSink`) attach only to forward single-pass runs (batch CLI execution or on-demand GUI `.pcap` export per FR8), never across interactive rewind.
+4. **Explicit transmission lifecycle:** each `Link` in `Vec<Link>` is full-duplex (two independent directional queues and transmitters per `LinkId`). Frames progress through four DES stages: `Enqueue` (admit into queue or drop per the configured discipline, defaulting to `Pfifo` tail-drop) -> `TxStart` (begin serialization) -> `TxComplete` (after $t_{\text{tx}}$) -> `FrameArrive` (after propagation delay $d_{\text{prop}}$). Because queued frames do not pre-schedule arrival events on enqueue, `CutLink` flushes queued frames without min-heap deletion; frames already in flight are dropped on completion or arrival by validating a per-link operational epoch counter (preventing a rapid `CutLink`/`RestoreLink` sequence from reviving stale frames).
+5. **Simulation horizon & L2 storm protection:** `Engine` enforces a simulation time horizon (`max_sim_time_ns`, terminating normally without emitting `TraceEvent::CircuitBreakerTripped`) and storm-protection limits (`max_events` total and `max_events_per_ms` per **simulated** millisecond, since `Instant` is disallowed in `wirestep-core`), configured from scenario settings with engine defaults. Exceeding event limits halts execution and emits `TraceEvent::CircuitBreakerTripped`, preventing simulated-time livelock on cyclic L2 broadcast storms in both CLI and GUI runs (while GUI render-loop responsiveness is handled separately by `wirestep-gui`'s Phase 4 target 4–6 ms wall-clock stepping budget).
+6. **Streaming $O(1)$-RAM trace sinks:** `Engine` never retains an unbounded `Vec<TraceEvent>`. Exporters (`PcapSink`, `CsvSink`, `NullSink`) consume events incrementally in $O(1)$ RAM with respect to total simulated packets, and `wirestep-gui` keeps only a bounded rolling window of 4,096 recent network frames (`GuiFrameBuffer`).
 
 ---
 
-## 4. *In-Tree* Extension Recipes
+## 4. In-Tree Extension Recipes
 
-`wirestep` favors pragmatic *in-tree* modularity over dynamic trait-object plugin frameworks (`Box<dyn Node>` / `Any`), keeping compilation fast, borrow-checking ergonomic, and determinism auditable.
+> **Target Blueprints (Phases 2–3):** These recipes describe the extension points introduced as Phases 2–3 land `proto/`, `des/`, `node/`, and `export/` in `wirestep-core`.
+
+For device and queue-discipline extensibility, `wirestep` targets static enum dispatch (`Node`, `Qdisc`) and in-tree modules rather than dynamic plugin frameworks (`Box<dyn Node>` / `Any`), avoiding runtime downcasting and keeping all node implementations inside `wirestep-core` under `crates/wirestep-core/clippy.toml` determinism checks.
 
 ### Recipe 1: Adding a Binary Protocol Codec (`proto/`)
 
-1. Create `crates/wirestep-core/src/proto/<protocol>.rs` with clean `encode(&self) -> Result<Vec<u8>, ProtoError>` and `decode(bytes: &[u8]) -> Result<Self, ProtoError>` methods (reusing `internet_checksum` from `proto/mod.rs` when applicable).
-2. Add any new `EtherType` or IP protocol constants to `crates/wirestep-core/src/proto/mod.rs` and add new error variants to `#[non_exhaustive] pub enum ProtoError`.
-3. Wire the new header layer into `crates/wirestep-core/src/proto/decode.rs` (`decode_frame(&[u8]) -> DecodedPacket`) so `wirestep-gui` and `wirestep-cli` automatically display the parsed fields without duplicating parsing logic.
-4. Add roundtrip, checksum, and malformed-input tests in `crates/wirestep-core/tests/proto_oracle.rs`, cross-checking encoded bytes against `etherparse` (in `[dev-dependencies]`) and verifying captured `.pcap` output with `validation/verify_pcap.sh` (`tshark`).
+1. Create `crates/wirestep-core/src/proto/<protocol>.rs` with `encode(&self) -> Result<Vec<u8>, ProtoError>` and `decode(bytes: &[u8]) -> Result<Self, ProtoError>` methods (reusing `internet_checksum` from `proto/mod.rs` when applicable). Register the module in `crates/wirestep-core/src/proto/mod.rs` and re-export any public types from `crates/wirestep-core/src/lib.rs`.
+2. Add any new `EtherType` or IP protocol constants to `crates/wirestep-core/src/proto/mod.rs` and add error variants to `#[non_exhaustive] pub enum ProtoError`.
+3. Register the new header layer in `crates/wirestep-core/src/proto/decode.rs` (`decode_frame(&[u8]) -> DecodedPacket`). Because `DecodedPacket` represents parsed headers as a generic layer/field tree, the Phase 4 `wirestep-gui` packet inspector will render new layers without protocol-specific frontend parsing branches.
+4. Add roundtrip, checksum, and malformed-input tests in `crates/wirestep-core/tests/proto_oracle.rs`, cross-checking encoded bytes against `etherparse` (in `[dev-dependencies]`), and verify captured `.pcap` output with `validation/verify_pcap.sh` (`tshark`, planned for Phase 5).
 
 ### Recipe 2: Adding a Queue Discipline (`des/qdisc.rs`)
 
-1. Implement the internal `QueueDiscipline` trait in `crates/wirestep-core/src/des/qdisc.rs`:
-   * `enqueue(&mut self, frame: QueuedFrame) -> Result<(), QueuedFrame>`
+1. Implement the internal (`pub(crate)`) `QueueDiscipline` trait in `crates/wirestep-core/src/des/qdisc.rs`:
+   * `enqueue(&mut self, frame: QueuedFrame) -> Result<(), (QueuedFrame, DropReason)>` (returns the dropped frame and `DropReason`—e.g., tail-drop vs. early drop—so `des/link.rs` emits a drop `TraceEvent` with that `DropReason`; `QueuedFrame` exposes frame byte length for byte-bounded disciplines such as `Bfifo`)
    * `dequeue(&mut self) -> Option<QueuedFrame>`
-   * `len(&self) -> usize`, `capacity(&self) -> Option<usize>`, `clear(&mut self)`
-   (For example: byte-bounded `Bfifo`, RED, or strict priority queues.)
-2. Keep all internal state deterministic (`VecDeque`, `BTreeMap`, seeded `ChaCha8Rng` if probabilistic dropping such as RED is needed — never `HashMap` or `thread_rng`).
-3. Select the discipline from `LinkSpec` in `scenario.rs` (preserving default `Pfifo` compatibility for existing `schema_version = 1` files; bump `schema_version` only if breaking existing schemas). `des/link.rs`'s `Enqueue -> TxStart -> TxComplete -> FrameArrive` state machine requires no structural rewrite.
-4. Add deterministic unit tests for enqueue, drop behavior, `len`, and `clear` in `crates/wirestep-core/tests/des_and_nodes.rs`.
+   * `len(&self) -> usize`, `capacity(&self) -> Option<usize>` (queued frame count and optional frame cap), `clear(&mut self)`
+2. Keep all internal state deterministic (`VecDeque`, `BTreeMap`, complying with Invariant 1 and [`crates/wirestep-core/clippy.toml`](crates/wirestep-core/clippy.toml)). If probabilistic dropping (such as RED) is needed, derive a deterministic sub-seed from `Engine`'s seeded `ChaCha8Rng` at link construction and store a seeded `ChaCha8Rng` inside the qdisc struct so `enqueue` keeps its signature and $t=0$ replay re-seeds identically.
+3. Add the discipline variant to `crates/wirestep-core/src/des/config.rs`, map `LinkSpec` into it inside `scenario.rs` (preserving default `Pfifo` compatibility for `schema_version = 1` and keeping `scenario.rs -> des/` inward-only; bump `schema_version` only on breaking schema changes), and dispatch via a closed `enum Qdisc` inside `des/link.rs`.
+4. Add direct unit tests for `enqueue`, drop behavior, `len`, and `clear` in a `#[cfg(test)] mod tests` block inside `crates/wirestep-core/src/des/qdisc.rs` (external `tests/*.rs` cannot import `pub(crate)` traits), and add end-to-end link/queue integration tests through the public facade in `crates/wirestep-core/tests/des_and_nodes.rs`.
 
 ### Recipe 3: Adding a Node Behavior or Protocol Timer (`node/`)
 
-1. If the behavior requires scheduled timeouts or periodic sweeps, add a variant to `NodeTimerKind` in `crates/wirestep-core/src/node/mod.rs` rather than adding protocol-specific variants directly to `des::clock::EventKind` (the DES clock dispatches all node timers uniformly via `EventKind::NodeTimer { node, timer }`).
-2. Implement frame handling and timer callbacks inside the target node (`host.rs`, `switch.rs`, `router.rs`, or a new `Node` enum variant) via the uniform `Node::on_frame` and `Node::on_timer` entry points. Remember: **never** import `toml`, `pcap-file`, or `csv` inside `node/`.
-3. If the new state should be visible in `wirestep-gui`, expose a read-only projection in `crates/wirestep-core/src/inspect.rs` (`NodeView`) rather than making internal `Engine` or `Node` fields `pub`.
+1. If the behavior requires scheduled timeouts or periodic sweeps, add a variant to `NodeTimerKind` in `crates/wirestep-core/src/node/mod.rs` rather than adding protocol-specific variants directly to `des/clock.rs` (`EventKind::NodeTimer { node, timer }` dispatches all node timers uniformly).
+2. Implement frame, timer, and traffic/command callbacks inside the target node (`host.rs`, `switch.rs`, `router.rs`, or a new `Node` enum variant) via `Node::on_frame`, `Node::on_timer`, and `Node::on_command`, returning `NodeAction` values (outgoing frames, timer requests, trace events) for `des/engine.rs` to execute. Do not import `toml`, `pcap-file`, or `csv` inside `node/` (Invariant 2). Adding a new `Node` enum variant also requires updating the node config type composed by `des/config.rs`, mapping it from `ScenarioSpec` in `scenario.rs`, instantiating it in `des/engine.rs`, and updating exhaustive projections in `inspect.rs`.
+3. Expose GUI-visible state as read-only projections in `crates/wirestep-core/src/inspect.rs` (`NodeView`) rather than making internal `Engine` or `Node` fields `pub`.
 4. Add deterministic integration tests in `crates/wirestep-core/tests/des_and_nodes.rs` verifying identical event traces across repeated runs with the same seed.
 
 ### Recipe 4: Adding a Streaming Exporter (`export/`)
 
-1. Create `crates/wirestep-core/src/export/<format>.rs` (leaf module) implementing `wirestep_core::trace::TraceSink::on_event(&mut self, event: &TraceEvent)`.
+1. Create `crates/wirestep-core/src/export/<format>.rs` (boundary adapter) implementing `crate::trace::TraceSink::on_event(&mut self, event: &TraceEvent)`. Because `Engine` borrows `&mut dyn TraceSink` per step/run (and `MultiSink` borrows inner `&mut dyn TraceSink` targets), callers retain ownership of concrete exporters. Latch the first mid-stream I/O error internally during infallible `on_event` calls and return it from an inherent finalization method (`finish`/`flush -> Result<_, _>`) at end of run.
 2. Write output incrementally ($O(1)$ RAM with respect to total simulated packets) and match `TraceEvent` with a wildcard arm (`_ => {}`) since `TraceEvent` is `#[non_exhaustive]`.
-3. Re-export the sink cleanly from `crates/wirestep-core/src/export/mod.rs` and the curated facade in `crates/wirestep-core/src/lib.rs`.
-4. Wire optional CLI flags in `crates/wirestep-cli/src/main.rs` (and `crates/wirestep-cli/tests/cli_contract.rs`) plus streaming roundtrip tests confirming deterministic byte output.
+3. Re-export the sink from `crates/wirestep-core/src/export/mod.rs` and `crates/wirestep-core/src/lib.rs` (composable alongside other sinks via `MultiSink`).
+4. Add optional CLI flags in `crates/wirestep-cli/src/main.rs`, update CLI contract tests in [`crates/wirestep-cli/tests/cli_contract.rs`](crates/wirestep-cli/tests/cli_contract.rs) (currently asserting Phase 1 stub behavior), and add streaming roundtrip tests confirming deterministic byte output in `crates/wirestep-core/tests/exporters.rs`.
