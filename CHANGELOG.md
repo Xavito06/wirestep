@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [0.1.0] - 2026-12-10
+## [0.1.0] - 2026-12-11
 
 ### Added
 * **Cargo 3-crate workspace (`resolver = "2"`, `edition = "2021"`, MSRV `1.88`):**
@@ -32,8 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   * `wirestep-cli` binary with `clap 4.5` `run` and `bench` command contract and integration tests.
   * `wirestep-gui` binary with aligned `eframe`/`egui`/`egui_plot 0.29` and `rfd 0.15`, embedded 256×256 brand icon, dark theme lock, `std::time::Instant` frame-time helper, and headless unit tests.
   * Frozen `Cargo.lock` and LF-enforcing `.gitattributes`.
-* **CI & Linux validation preflight:**
+* **CI, releases & Linux validation preflight:**
   * `.github/workflows/ci.yml` running `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and Windows release build across Ubuntu Linux and Windows.
+  * `.github/workflows/release.yml` building and publishing cross-platform Linux (`.tar.gz`) and Windows (`.zip`) release archives plus `SHA256SUMS.txt` on `v*` tags.
   * Idempotent `validation/check_ubuntu_vm.sh` preflight verifying `ip`, `tc`, separated `htb+pfifo` and `netem`, `tcpdump`, `tshark`, `matplotlib`, and Linux GUI development headers.
 * **Documentation & open-source hygiene:**
   * `docs/sota_comparison.md` covering 7 reference tools (`Cisco Packet Tracer`, `GNS3`, `Mininet`, `ns-3`, `Filius`, `Kathará`, `CORE`) with 16 verified academic citations, 3D rubric positioning chart, and MVP `FR1–FR8`/`NFR1–NFR5` requirements.
