@@ -15,7 +15,7 @@ done
 
 if (( ${#missing_bins[@]} > 0 )); then
   echo "[FAIL] Missing required CLI tools: ${missing_bins[*]}" >&2
-  echo "       Install on Ubuntu with: sudo apt-get update && sudo apt-get install -y iproute2 tcpdump tshark python3 python3-matplotlib pkg-config" >&2
+  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 tcpdump tshark python3 python3-matplotlib pkg-config" >&2
   exit 1
 fi
 echo "[OK] Required CLI tools present: ${REQUIRED_BINS[*]}"
@@ -46,42 +46,68 @@ cleanup() {
   ip netns del "$NS" 2>/dev/null || true
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 ip netns add "$NS"
 ip -n "$NS" link set lo up
-ip -n "$NS" link add veth_a type veth peer name veth_b
+if ! ip -n "$NS" link add veth_a type veth peer name veth_b; then
+  echo "[FAIL] Could not create veth pair inside '$NS' (ensure Linux kernel module 'veth' is available)." >&2
+  exit 1
+fi
 ip -n "$NS" link set veth_a up
 ip -n "$NS" link set veth_b up
 echo "[OK] Created temporary network namespace '$NS' with veth_a <-> veth_b"
 
 # Keep rate limiting + finite FIFO queue (htb + pfifo) on veth_a separated from netem delay on veth_b.
-ip netns exec "$NS" tc qdisc add dev veth_a root handle 1: htb default 10
-ip netns exec "$NS" tc class add dev veth_a parent 1: classid 1:10 htb rate 10mbit ceil 10mbit burst 1600b cburst 1600b
-ip netns exec "$NS" tc qdisc add dev veth_a parent 1:10 handle 10: pfifo limit 16
+if ! {
+  ip netns exec "$NS" tc qdisc add dev veth_a root handle 1: htb default 10 &&
+  ip netns exec "$NS" tc class add dev veth_a parent 1: classid 1:10 htb rate 10mbit ceil 10mbit burst 1600b cburst 1600b &&
+  ip netns exec "$NS" tc qdisc add dev veth_a parent 1:10 handle 10: pfifo limit 16
+}; then
+  echo "[FAIL] Could not attach htb+pfifo on veth_a (ensure kernel module 'sch_htb' is available; on Ubuntu try: sudo apt-get install -y linux-modules-extra-\$(uname -r))." >&2
+  exit 1
+fi
 echo "[OK] Attached htb (10mbit) + pfifo (limit 16) on veth_a"
 
-ip netns exec "$NS" tc qdisc add dev veth_b root netem delay 1ms limit 10000
+if ! ip netns exec "$NS" tc qdisc add dev veth_b root netem delay 1ms limit 10000; then
+  echo "[FAIL] Could not attach netem on veth_b (ensure kernel module 'sch_netem' is available; on Ubuntu try: sudo apt-get install -y linux-modules-extra-\$(uname -r))." >&2
+  exit 1
+fi
 echo "[OK] Attached separated netem (delay 1ms, limit 10000) on veth_b"
 
 qdisc_a_json="$(ip netns exec "$NS" tc -s -j qdisc show dev veth_a)"
 printf '%s\n' "$qdisc_a_json" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
-kinds = {entry.get("kind") for entry in data}
-required = {"htb", "pfifo"}
-if not required.issubset(kinds):
-    raise SystemExit(f"Expected qdiscs {sorted(required)}, got {sorted(kinds)}")
+if not isinstance(data, list):
+    raise SystemExit(f"Expected JSON list for veth_a, got {type(data).__name__}")
+by_kind = {entry.get("kind"): entry for entry in data if isinstance(entry, dict)}
+required_kinds = {"htb", "pfifo"}
+if not required_kinds.issubset(by_kind):
+    raise SystemExit(f"Expected qdiscs {sorted(required_kinds)}, got {sorted(k for k in by_kind if k is not None)}")
+required_stats = {"bytes", "packets", "drops", "qlen"}
+for kind in sorted(required_kinds):
+    missing = required_stats.difference(by_kind[kind].keys())
+    if missing:
+        raise SystemExit(f"Missing tc -s stats keys {sorted(missing)} on veth_a {kind} qdisc")
 '
 
 qdisc_b_json="$(ip netns exec "$NS" tc -s -j qdisc show dev veth_b)"
 printf '%s\n' "$qdisc_b_json" | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
-kinds = {entry.get("kind") for entry in data}
-if "netem" not in kinds:
-    raise SystemExit(f"Expected netem qdisc on veth_b, got {sorted(kinds)}")
+if not isinstance(data, list):
+    raise SystemExit(f"Expected JSON list for veth_b, got {type(data).__name__}")
+by_kind = {entry.get("kind"): entry for entry in data if isinstance(entry, dict)}
+if "netem" not in by_kind:
+    raise SystemExit(f"Expected netem qdisc on veth_b, got {sorted(k for k in by_kind if k is not None)}")
+required_stats = {"bytes", "packets", "drops", "qlen"}
+missing = required_stats.difference(by_kind["netem"].keys())
+if missing:
+    raise SystemExit(f"Missing tc -s stats keys {sorted(missing)} on veth_b netem qdisc")
 '
-echo "[OK] Verified tc -s -j qdisc JSON output on veth_a (htb+pfifo) and veth_b (netem)"
+echo "[OK] Verified tc -s -j qdisc JSON output and stats on veth_a (htb+pfifo) and veth_b (netem)"
 
 echo "[OK] Ubuntu VM preflight check passed."
 exit 0
