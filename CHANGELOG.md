@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Versioning & Schema Compatibility Policy
 
-* **Pre-1.0 (`0.x.y`):** Minor versions (`0.1.0`–`0.4.0`) mark MVP milestone releases (patch versions `0.x.y` cover pre-release fixes). In `0.1.0`, `wirestep-core` exports only `CORE_VERSION`; as simulation APIs are introduced in `0.2.0+`, public items will sit behind a `pub` facade with `#[non_exhaustive]` on evolving public enums, though breaking changes may still occur before `1.0.0`.
+* **Pre-1.0 (`0.x.y`):** Minor versions (`0.1.0`–`0.4.0`) mark MVP milestone releases (patch versions `0.x.y` cover pre-release fixes). In `0.1.x`, `wirestep-core` exports only `CORE_VERSION`; as simulation APIs are introduced in `0.2.0+`, public items will sit behind a `pub` facade with `#[non_exhaustive]` on evolving public enums, though breaking changes may still occur before `1.0.0`.
 * **Stable (`1.0.0+`):** Once `1.0.0` is tagged, public Rust APIs in `wirestep-core` and the `wirestep-cli` CLI contract (subcommands, flags, and exit codes) follow SemVer: backwards-compatible additions increment `MINOR`, backwards-compatible bug fixes increment `PATCH`, and breaking changes increment `MAJOR` (GUI visual layout is outside SemVer).
 * **TOML `schema_version` policy (`0.2.0+`):** Starting when the `.toml` loader ships in `0.2.0`, both scenario and command-log `.toml` files will require an explicit integer `schema_version` field (starting at `1`) and reject unknown keys. Breaking schema changes (including new fields rejected by older `0.2.0+` binaries) will increment `schema_version`, and `0.2.0+` binaries will reject unsupported versions with a typed `ScenarioError` (see [CONTRIBUTING.md](CONTRIBUTING.md) for contributor implementation rules).
 
@@ -16,6 +16,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 _No unreleased changes yet._
+
+---
+
+## [0.1.1] - 2026-12-13
+
+Phase 1 architecture, determinism, CI/release, validation preflight, GUI responsiveness, and State-of-the-Art hardening.
+
+### Added
+* **Expanded SOTA analysis (`docs/sota_comparison.md`):** added **`OMNeT++` (+ `INET`)** as an 8th reference tool in the comparative matrix and 3D positioning chart (with verified academic citations [16], [17]), and documented **Containerlab** in Section 2 alongside container-based emulators.
+* **Automated determinism & boundary smoke tests (`crates/wirestep-core/tests/workspace_deps_smoke.rs`):** added assertions verifying `wirestep-cli` GUI isolation, compile-time exclusion of `getrandom` across all targets for `wirestep-core`, canonical `rand_core::*` / `std::hash::RandomState` rules in `clippy.toml`, and source-tree import confinement (`toml`, `pcap_file`, `csv` barred outside boundary modules).
+* **Headless GUI responsiveness tests (`crates/wirestep-gui/src/main.rs`):** added unit tests covering non-blocking background file-dialog polling, selection preservation on cancel, and zero continuous repaints while idle.
+
+### Changed
+* **Compile-time OS-entropy exclusion & Clippy guardrails (`Cargo.toml`, `crates/wirestep-core/clippy.toml`):** disabled `default-features` on `rand` and `rand_chacha` so `getrandom` and OS-seeded RNG APIs are excluded from `wirestep-core` at compile time (preserving WebAssembly target compatibility), and expanded `clippy.toml` to 12 disallowed paths including canonical `rand_core::SeedableRng::from_entropy`, `rand_core::OsRng`, `rand::rngs::OsRng`, and `std::hash::RandomState`.
+* **CI & release workflow enforcement (`.github/workflows/ci.yml`, `.github/workflows/release.yml`):** enforced `--locked` across all Cargo commands, added MSRV `1.88.0` verification (`cargo +1.88.0 check --workspace --all-targets --locked`), single-`egui` minor-version check, `validation/*.sh` LF/`bash -n`/`shellcheck` validation, and `--release` builds on Linux CI, and wired explicit `--target ${{ matrix.target }}` builds into `release.yml`.
+* **Ubuntu validation preflight (`validation/check_ubuntu_vm.sh`):** required `ethtool` and disabled `tx`/`rx`/`tso`/`gso`/`gro` offloads on both temporary `veth` endpoints so `tcpdump`/`tshark` observe finalized checksums and MTU-sized frames.
+* **Non-blocking GUI dialog & plot construction (`crates/wirestep-gui/src/main.rs`):** moved native `rfd` scenario picking off the `eframe` render thread via channel polling + reactive `request_repaint`, and eliminated the intermediate `Vec` clone when building `egui_plot::PlotPoints`.
+* **Target MVP specification refinements (`docs/sota_comparison.md`, `ARCHITECTURE.md`):** specified interface-scoped `.pcap` capture (`FrameTxStart` local TX + post-loss `FrameArrive` local RX), per-packet one-way delay (`owd_ns`) in `packets.csv`, RFC 1624 incremental IPv4 TTL checksum update, and reference-counted `FrameBytes(Arc<[u8]>)` packet buffers.
 
 ---
 
@@ -49,5 +67,6 @@ High-level upcoming milestones (see [README.md#project-status](README.md#project
 * **Phase 4 (`0.4.0`):** Native `wirestep-gui` interactive topology canvas, logarithmic playback speed scale, `CommandLog` rewind scrubber, packet/table inspectors, and circuit-breaker status UI.
 * **Phase 5 (`1.0.0`):** Cross-validation against analytical D/D/1/K queueing models and Linux `ip netns`/`tc`/`netem`, script-generated validation plots, and the stable `1.0.0` MVP release.
 
-[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Xavito06/wirestep/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Xavito06/wirestep/releases/tag/v0.1.0

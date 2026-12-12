@@ -22,9 +22,9 @@
 
 ---
 
-`wirestep` is an open-source network simulator (currently at **`v0.1.0` Phase 1 scaffolding**) targeting **Windows and Linux**, designed to pair a **deterministic Discrete-Event Simulation (DES) core** with a **native desktop GUI** and a **headless CLI**.
+`wirestep` is an open-source network simulator (currently at **`v0.1.1` Phase 1 scaffolding**) targeting **Windows and Linux**, designed to pair a **deterministic Discrete-Event Simulation (DES) core** with a **native desktop GUI** and a **headless CLI**.
 
-> **Current status (`v0.1.0`):** Only Phase 1 workspace scaffolding, determinism lints, CI/release workflows, and CLI/GUI shells are implemented today; the simulation engine, codecs, exporters, and interactive GUI land across **`v0.2.0`–`v0.4.0`**, followed by cross-validation in **`v1.0.0`** (see [Project Status](#project-status)).
+> **Current status (`v0.1.1`):** Only Phase 1 workspace scaffolding, compile-time and Clippy determinism guards, CI/release workflows, and CLI/GUI shells are implemented today; the simulation engine, codecs, exporters, and interactive GUI land across **`v0.2.0`–`v0.4.0`**, followed by cross-validation in **`v1.0.0`** (see [Project Status](#project-status)).
 
 ## Target MVP Capabilities
 
@@ -37,9 +37,9 @@
 
 ## Why `wirestep`? (State-of-the-Art Comparison)
 
-Seven surveyed reference tools illustrate distinct trade-offs: closed-source simulators (Cisco Packet Tracer), headless C++ research frameworks (`ns-3`), Linux-kernel/container/VM emulators (GNS3, Mininet, Kathará, CORE), and didactic tools without configurable finite queues or `.pcap` export (Filius). `wirestep` targets the gap between them by combining unprivileged Windows/Linux execution, deterministic finite-queue DES modeling, `.pcap` export, and an interactive GUI in one open-source tool.
+Eight surveyed reference tools illustrate distinct trade-offs: closed-source simulators (Cisco Packet Tracer), research DES frameworks (`ns-3` headless and `OMNeT++` + `INET` under a non-commercial Academic Public License without interactive backward rewind), Linux-kernel/container/VM emulators (GNS3, Mininet, Kathará, CORE—alongside modern `.clab.yml` orchestrators like Containerlab), and didactic tools without configurable finite queues or `.pcap` export (Filius). `wirestep` targets the gap between them by combining unprivileged Windows/Linux execution, deterministic finite-queue DES modeling, `.pcap` export, and an interactive GUI with live rewind under `MIT OR Apache-2.0`.
 
-For the full 7-tool comparative matrix, 12-criterion binary rubric and positioning chart, MVP requirements (`FR1–FR8`, `NFR1–NFR5`), and 15 academic references, see **[docs/sota_comparison.md](docs/sota_comparison.md)**.
+For the full 8-tool comparative matrix, 12-criterion binary rubric and positioning chart, MVP requirements (`FR1–FR8`, `NFR1–NFR5`), and 17 academic references, see **[docs/sota_comparison.md](docs/sota_comparison.md)**.
 
 ---
 
@@ -47,11 +47,11 @@ For the full 7-tool comparative matrix, 12-criterion binary rubric and positioni
 
 `wirestep` is structured as a 3-crate Cargo workspace (`resolver = "2"`, `edition = "2021"`) with `#![forbid(unsafe_code)]` on all three crate roots:
 
-| Crate | Kind | Current State (`v0.1.0`) | Target Responsibility (`v0.2.0`–`v0.4.0`) |
+| Crate | Kind | Current State (`v0.1.1`) | Target Responsibility (`v0.2.0`–`v0.4.0`) |
 | :--- | :--- | :--- | :--- |
-| [`crates/wirestep-core`](crates/wirestep-core) | Library | Exports `CORE_VERSION`; zero CLI/GUI dependencies. Under `cargo clippy -- -D warnings`, crate-local [`clippy.toml`](crates/wirestep-core/clippy.toml) blocks 8 non-deterministic APIs (`HashMap`, `HashSet`, `Instant`, `SystemTime`, `ThreadRng`, `thread_rng`, `random`, `from_entropy`), and [`workspace_deps_smoke.rs`](crates/wirestep-core/tests/workspace_deps_smoke.rs) verifies the lint config and manifest isolation. | Deterministic DES engine, L2/L3/L4 codecs, node state machines, versioned `.toml` loader, and streaming `.pcap`/CSV exporters (`v0.2.0`–`v0.3.0`). |
+| [`crates/wirestep-core`](crates/wirestep-core) | Library | Exports `CORE_VERSION`; zero CLI/GUI dependencies, `rand`/`rand_chacha` compiled with `default-features = false` (excluding `getrandom` and OS-entropy RNGs across all targets). Under `cargo clippy -- -D warnings`, crate-local [`clippy.toml`](crates/wirestep-core/clippy.toml) blocks 12 non-deterministic paths (`HashMap`, `HashSet`, `RandomState`, `Instant`, `SystemTime`, `ThreadRng`, `OsRng`, `thread_rng`, `random`, `from_entropy`), and [`workspace_deps_smoke.rs`](crates/wirestep-core/tests/workspace_deps_smoke.rs) verifies manifest isolation, entropy exclusion, lint entries, and boundary-module import confinement. | Deterministic DES engine, L2/L3/L4 codecs, node state machines, versioned `.toml` loader, and streaming `.pcap`/CSV exporters (`v0.2.0`–`v0.3.0`). |
 | [`crates/wirestep-cli`](crates/wirestep-cli) | Binary | `clap ^4.5` `run`/`bench` CLI contract stubs (`--help`/`--version` exit `0`; valid invocations such as `run scenario.toml` exit `2` with a Phase 2 stub notice on `stderr`, sharing `clap`'s non-zero exit code until Phase 2) and [`cli_contract.rs`](crates/wirestep-cli/tests/cli_contract.rs) integration tests. | Headless runner for reproducible `run` batch experiments, optional `--commands` replay, and `bench` throughput runs (`v0.2.0`), plus CLI `.pcap`/CSV export flags (backed by `wirestep-core` exporters) and multi-node scalability benchmarks (`v0.3.0`). |
-| [`crates/wirestep-gui`](crates/wirestep-gui) | Binary | `eframe`/`egui`/`egui_plot 0.29` and `rfd 0.15` (native file dialogs) Phase 1 shell with embedded window icon, dark theme lock, display-only `.toml` path picker (no loader yet), empty plot, frame-time readout, and headless unit tests. | Interactive topology canvas, timeline rewind, packet/table inspectors, and 4–6 ms/frame simulation budget (`v0.4.0`). |
+| [`crates/wirestep-gui`](crates/wirestep-gui) | Binary | `eframe`/`egui`/`egui_plot 0.29` and `rfd 0.15` (non-blocking background native file dialogs) Phase 1 shell with embedded window icon, dark theme lock, display-only `.toml` path picker, empty plot, reactive idle sleep (0 % continuous repaint), frame-time readout, and 8 headless unit tests. | Interactive topology canvas, timeline rewind, packet/table inspectors, and 4–6 ms/frame simulation budget (`v0.4.0`). |
 
 See **[ARCHITECTURE.md](ARCHITECTURE.md)** for module boundaries, dependency invariants, and planned Phase 2–3 in-tree extension blueprints.
 
@@ -82,7 +82,7 @@ See **[ARCHITECTURE.md](ARCHITECTURE.md)** for module boundaries, dependency inv
   cargo test -p wirestep-core -p wirestep-cli
   ```
 
-* **macOS:** unsupported in `v0.1.0` (untested in CI).
+* **macOS:** unsupported in `v0.1.1` (untested in CI).
 
 ---
 
@@ -93,35 +93,35 @@ Run from the repository root (`git clone https://github.com/Xavito06/wirestep.gi
 ```bash
 # Format check, strict workspace linting (with wirestep-core determinism guard), and tests
 cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
 
-# Inspect v0.1.0 CLI contract
-cargo run -p wirestep-cli -- --help
+# Inspect v0.1.1 CLI contract
+cargo run -p wirestep-cli --locked -- --help
 
-# Launch v0.1.0 desktop GUI shell (requires a graphical display)
-cargo run -p wirestep-gui
+# Launch v0.1.1 desktop GUI shell (requires a graphical display)
+cargo run -p wirestep-gui --locked
 
 # Build release binaries
-cargo build --workspace --release
+cargo build --workspace --release --locked
 ```
 
 ### Linux Validation Environment Preflight (Optional — Ubuntu, Phase 5 Validation)
 
-General contributors do not need this step in `v0.1.0`; the Linux `ip netns` / `tc` / `tshark` cross-validation harness lands in **Phase 5 (`v1.0.0`)**. Running [`validation/check_ubuntu_vm.sh`](validation/check_ubuntu_vm.sh) on an Ubuntu host or VM requires Linux kernel modules (`veth`, `sch_htb`, `sch_netem`—often absent on default WSL2 kernels) and root network-namespace privileges (`sudo` / `EUID=0`—restricted in unprivileged containers). Install the validation tools alongside the Linux GUI packages above, then run the preflight script:
+General contributors do not need this step in `v0.1.1`; the Linux `ip netns` / `tc` / `tshark` cross-validation harness lands in **Phase 5 (`v1.0.0`)**. Running [`validation/check_ubuntu_vm.sh`](validation/check_ubuntu_vm.sh) on an Ubuntu host or VM requires Linux kernel modules (`veth`, `sch_htb`, `sch_netem`—often absent on default WSL2 kernels) and root network-namespace privileges (`sudo` / `EUID=0`—restricted in unprivileged containers). Install the validation tools alongside the Linux GUI packages above, then run the preflight script:
 
 ```bash
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 tcpdump tshark python3 python3-matplotlib
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump tshark python3 python3-matplotlib
 sudo ./validation/check_ubuntu_vm.sh
 ```
 
-The script checks for `ip`, `tc`, `tcpdump`, `tshark`, `python3`, the Python `matplotlib` module, and `pkg-config` plus GTK3/`xkbcommon` headers (exiting `1` if missing so the validation VM can also run full `--workspace` builds/tests). Root privileges (`sudo`) are required to create a temporary `ip netns` namespace, attach `tc htb+pfifo` (rate-limited finite packet-FIFO) and `netem` (delay emulation) qdiscs, verify `tc -s -j` JSON stats, and delete the temporary namespace on exit.
+The script checks for `ip`, `tc`, `ethtool`, `tcpdump`, `tshark`, `python3`, the Python `matplotlib` module, and `pkg-config` plus GTK3/`xkbcommon` headers (exiting `1` if missing so the validation VM can also run full `--workspace` builds/tests). Root privileges (`sudo`) are required to create a temporary `ip netns` namespace, disable `tx`/`rx`/`tso`/`gso`/`gro` offloads on `veth` endpoints via `ethtool`, attach `tc htb+pfifo` (rate-limited finite packet-FIFO) and `netem` (delay emulation) qdiscs, verify `tc -s -j` JSON stats, and delete the temporary namespace on exit.
 
 ---
 
 ## Project Status
 
-* **Current version (`v0.1.0` — Phase 1):** 3-crate Cargo workspace scaffolding, `wirestep-core` determinism lint guard and smoke tests, `wirestep-cli` stubs, `wirestep-gui` shell, Windows/Linux CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and tag-triggered release archive automation ([`.github/workflows/release.yml`](.github/workflows/release.yml)), Ubuntu validation preflight script, and State-of-the-Art comparison.
+* **Current version (`v0.1.1` — Phase 1):** 3-crate Cargo workspace scaffolding, `wirestep-core` compile-time OS-entropy exclusion + Clippy determinism guard and smoke tests, `wirestep-cli` stubs, non-blocking `wirestep-gui` shell, Windows/Linux `--locked` + MSRV `1.88` CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and target-pinned release automation ([`.github/workflows/release.yml`](.github/workflows/release.yml)), Ubuntu validation preflight script with `veth` offload neutralization, and 8-tool State-of-the-Art comparison.
 * **Upcoming milestones:**
   * `v0.2.0` (Phase 2): deterministic DES engine, `Host`/`Router`, L2/L3 codecs, `.toml` (`schema_version = 1`) scenario and `CommandLog` loader, and `wirestep-cli` (`run`/`bench`, optional `--commands`) execution.
   * `v0.3.0` (Phase 3): L2 switch, finite `pfifo` tail-drop, UDP codec, streaming `.pcap`/CSV exporters, and congestion, fault-injection, and scalability validation scenarios (see [docs/sota_comparison.md](docs/sota_comparison.md)).
