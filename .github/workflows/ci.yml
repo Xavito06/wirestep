@@ -14,7 +14,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (fmt, clippy, test)
+    name: Linux (fmt, shell, MSRV 1.88, clippy, test, release)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -32,6 +32,59 @@ jobs:
             libxkbcommon-dev \
             libssl-dev
 
+      - name: Install Rust stable and MSRV 1.88 toolchains
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          rustup default stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Validate validation/*.sh syntax, LF line endings, and ShellCheck
+        run: |
+          set -euo pipefail
+          for f in validation/*.sh; do
+            bash -n "$f"
+            if LC_ALL=C grep -q $'\r' "$f"; then
+              echo "CR byte found in $f" >&2
+              exit 1
+            fi
+            shellcheck "$f"
+          done
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Verify single egui minor version
+        run: |
+          set -euo pipefail
+          roots="$(cargo tree -p wirestep-gui -i egui --locked | grep -Ec '^egui v')"
+          if [[ "$roots" -ne 1 ]]; then
+            echo "Expected exactly 1 egui version in wirestep-gui, got $roots" >&2
+            cargo tree -p wirestep-gui -i egui --locked >&2
+            exit 1
+          fi
+
+      - name: Verify MSRV 1.88 compilation
+        run: cargo +1.88.0 check --workspace --all-targets --locked
+
+      - name: Run Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
+      - name: Build workspace in release mode
+        run: cargo build --workspace --release --locked
+
+  windows:
+    name: Windows (fmt, clippy, test, release build)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -44,31 +97,10 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Run workspace tests
-        run: cargo test --workspace
-
-  windows:
-    name: Windows (clippy, test, release build)
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-
-      - name: Run Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-
-      - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked
 
       - name: Build workspace in release mode
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --locked

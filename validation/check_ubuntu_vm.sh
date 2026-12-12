@@ -2,10 +2,11 @@
 set -euo pipefail
 
 # Preflight verification script for the Ubuntu validation VM (wirestep Phase 1 / Phase 5).
-# Verifies Linux networking/emulation prerequisites (ip netns, tc htb+pfifo separated from netem,
-# tc JSON stats), packet capture/dissection tools, matplotlib, and wirestep-gui build libraries.
+# Verifies Linux networking/emulation prerequisites (ip netns, ethtool offload neutralization,
+# tc htb+pfifo separated from netem, tc JSON stats), packet capture/dissection tools, matplotlib,
+# and wirestep-gui build libraries.
 
-REQUIRED_BINS=(ip tc tcpdump tshark python3 pkg-config)
+REQUIRED_BINS=(ip tc ethtool tcpdump tshark python3 pkg-config)
 missing_bins=()
 for bin in "${REQUIRED_BINS[@]}"; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -15,7 +16,7 @@ done
 
 if (( ${#missing_bins[@]} > 0 )); then
   echo "[FAIL] Missing required CLI tools: ${missing_bins[*]}" >&2
-  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 tcpdump tshark python3 python3-matplotlib pkg-config" >&2
+  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump tshark python3 python3-matplotlib pkg-config" >&2
   exit 1
 fi
 echo "[OK] Required CLI tools present: ${REQUIRED_BINS[*]}"
@@ -58,6 +59,17 @@ fi
 ip -n "$NS" link set veth_a up
 ip -n "$NS" link set veth_b up
 echo "[OK] Created temporary network namespace '$NS' with veth_a <-> veth_b"
+
+# Neutralize checksum (CHECKSUM_PARTIAL) and segmentation offloads (TSO/GSO/GRO) on both veth ends
+# so tcpdump/tshark observe finalized UDP/IP checksums and htb/netem meter MTU-sized frames.
+if ! {
+  ip netns exec "$NS" ethtool -K veth_a tx off rx off tso off gso off gro off >/dev/null &&
+  ip netns exec "$NS" ethtool -K veth_b tx off rx off tso off gso off gro off >/dev/null
+}; then
+  echo "[FAIL] Could not disable tx/rx/tso/gso/gro offloads via ethtool on veth_a/veth_b." >&2
+  exit 1
+fi
+echo "[OK] Disabled tx/rx/tso/gso/gro offloads on veth_a and veth_b"
 
 # Keep rate limiting + finite FIFO queue (htb + pfifo) on veth_a separated from netem delay on veth_b.
 if ! {

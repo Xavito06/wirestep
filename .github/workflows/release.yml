@@ -45,15 +45,17 @@ jobs:
 
       - name: Install Rust stable toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
 
       - name: Run workspace tests
-        run: cargo test --workspace
+        run: cargo test --workspace --locked --target ${{ matrix.target }}
 
       - name: Build workspace in release mode
-        run: cargo build --workspace --release
+        run: cargo build --workspace --release --locked --target ${{ matrix.target }}
 
       - name: Package Linux archive
         if: runner.os == 'Linux'
@@ -61,11 +63,12 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
           ASSET_SUFFIX: ${{ matrix.asset_suffix }}
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           stage="wirestep-${TAG_NAME}-${ASSET_SUFFIX}"
           mkdir -p "dist/${stage}"
-          cp target/release/wirestep-cli target/release/wirestep-gui "dist/${stage}/"
+          cp "target/${TARGET}/release/wirestep-cli" "target/${TARGET}/release/wirestep-gui" "dist/${stage}/"
           cp LICENSE-MIT LICENSE-APACHE README.md "dist/${stage}/"
           tar -C dist -czf "dist/${stage}.tar.gz" "${stage}"
           rm -rf "dist/${stage}"
@@ -76,12 +79,14 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
           ASSET_SUFFIX: ${{ matrix.asset_suffix }}
+          TARGET: ${{ matrix.target }}
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = "wirestep-$($env:TAG_NAME)-$($env:ASSET_SUFFIX)"
           $stageDir = Join-Path 'dist' $stage
+          $releaseDir = Join-Path (Join-Path 'target' $env:TARGET) 'release'
           New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
-          Copy-Item 'target/release/wirestep-cli.exe', 'target/release/wirestep-gui.exe', 'LICENSE-MIT', 'LICENSE-APACHE', 'README.md' -Destination $stageDir
+          Copy-Item (Join-Path $releaseDir 'wirestep-cli.exe'), (Join-Path $releaseDir 'wirestep-gui.exe'), 'LICENSE-MIT', 'LICENSE-APACHE', 'README.md' -Destination $stageDir
           Compress-Archive -Path $stageDir -DestinationPath (Join-Path 'dist' "$stage.zip") -Force
           Remove-Item -Path $stageDir -Recurse -Force
 
