@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::Instant;
 
 use egui_plot::{Line, Plot, PlotPoints};
@@ -24,6 +26,7 @@ pub fn configure_dark_theme(ctx: &egui::Context) {
 pub struct WireStepApp {
     queue_samples: Vec<[f64; 2]>,
     selected_scenario: Option<PathBuf>,
+    pending_scenario_dialog: Option<Receiver<Option<PathBuf>>>,
 }
 
 impl WireStepApp {
@@ -35,8 +38,87 @@ impl WireStepApp {
         &self.queue_samples
     }
 
+    pub fn selected_scenario(&self) -> Option<&Path> {
+        self.selected_scenario.as_deref()
+    }
+
+    pub fn is_scenario_dialog_open(&self) -> bool {
+        self.pending_scenario_dialog.is_some()
+    }
+
+    pub fn attach_scenario_dialog_receiver(&mut self, rx: Receiver<Option<PathBuf>>) {
+        self.pending_scenario_dialog = Some(rx);
+    }
+
+    pub fn poll_scenario_dialog(&mut self) {
+        let Some(rx) = &self.pending_scenario_dialog else {
+            return;
+        };
+        match rx.try_recv() {
+            Ok(Some(path)) => {
+                self.selected_scenario = Some(path);
+                self.pending_scenario_dialog = None;
+            }
+            Ok(None) | Err(TryRecvError::Disconnected) => {
+                self.pending_scenario_dialog = None;
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+    }
+
+    pub fn spawn_scenario_dialog(&mut self, ctx: &egui::Context) {
+        if self.is_scenario_dialog_open() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        self.attach_scenario_dialog_receiver(rx);
+        let repaint_ctx = ctx.clone();
+        thread::spawn(move || {
+            let picked = scenario_open_dialog().pick_file();
+            let _ = tx.send(picked);
+            repaint_ctx.request_repaint();
+        });
+    }
+
+    pub fn render_shell(&mut self, ctx: &egui::Context) {
+        let frame_start = Instant::now();
+        self.poll_scenario_dialog();
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading(self.window_title());
+            ui.label("Phase 1 GUI shell — simulation canvas and inspector land in Phase 4.");
+
+            let button_label = if self.is_scenario_dialog_open() {
+                "Selecting scenario (.toml)..."
+            } else {
+                "Open scenario (.toml)"
+            };
+            if ui
+                .add_enabled(
+                    !self.is_scenario_dialog_open(),
+                    egui::Button::new(button_label),
+                )
+                .clicked()
+            {
+                self.spawn_scenario_dialog(ctx);
+            }
+
+            if let Some(path) = &self.selected_scenario {
+                ui.label(format!("Selected: {}", path.display()));
+            }
+
+            self.render_queue_plot(ui);
+
+            ui.separator();
+            ui.label(format!(
+                "Frame time: {:.3} ms",
+                frame_elapsed_ms(frame_start)
+            ));
+        });
+    }
+
     fn render_queue_plot(&self, ui: &mut egui::Ui) {
-        let points = PlotPoints::new(self.queue_points().to_vec());
+        let points = PlotPoints::from_iter(self.queue_points().iter().copied());
         Plot::new("queue_occupancy").show(ui, |plot_ui| {
             plot_ui.line(Line::new(points).name("Queue"));
         });
@@ -53,30 +135,7 @@ pub fn frame_elapsed_ms(start: Instant) -> f64 {
 
 impl eframe::App for WireStepApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let frame_start = Instant::now();
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading(self.window_title());
-            ui.label("Phase 1 GUI shell — simulation canvas and inspector land in Phase 4.");
-
-            if ui.button("Open scenario (.toml)").clicked() {
-                if let Some(path) = scenario_open_dialog().pick_file() {
-                    self.selected_scenario = Some(path);
-                }
-            }
-
-            if let Some(path) = &self.selected_scenario {
-                ui.label(format!("Selected: {}", path.display()));
-            }
-
-            self.render_queue_plot(ui);
-
-            ui.separator();
-            ui.label(format!(
-                "Frame time: {:.3} ms",
-                frame_elapsed_ms(frame_start)
-            ));
-        });
+        self.render_shell(ctx);
     }
 }
 
@@ -162,5 +221,66 @@ mod tests {
         assert!(second_frame.viewport_output[&egui::ViewportId::ROOT]
             .commands
             .is_empty());
+    }
+
+    #[test]
+    fn pending_scenario_dialog_updates_selection_without_blocking_ui() {
+        let mut app = WireStepApp::default();
+        assert!(!app.is_scenario_dialog_open());
+        assert_eq!(app.selected_scenario(), None);
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.attach_scenario_dialog_receiver(rx);
+        assert!(app.is_scenario_dialog_open());
+
+        app.poll_scenario_dialog();
+        assert!(app.is_scenario_dialog_open());
+
+        tx.send(Some(PathBuf::from("scenarios/e1_lan_routers.toml")))
+            .expect("send selected path");
+        app.poll_scenario_dialog();
+        assert!(!app.is_scenario_dialog_open());
+        assert_eq!(
+            app.selected_scenario(),
+            Some(std::path::Path::new("scenarios/e1_lan_routers.toml"))
+        );
+    }
+
+    #[test]
+    fn cancelled_scenario_dialog_preserves_previous_selection() {
+        let mut app = WireStepApp::default();
+        let (tx1, rx1) = std::sync::mpsc::channel();
+        app.attach_scenario_dialog_receiver(rx1);
+        tx1.send(Some(PathBuf::from("scenarios/e1_lan_routers.toml")))
+            .expect("send initial path");
+        app.poll_scenario_dialog();
+
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        app.attach_scenario_dialog_receiver(rx2);
+        tx2.send(None).expect("send cancel");
+        app.poll_scenario_dialog();
+
+        assert!(!app.is_scenario_dialog_open());
+        assert_eq!(
+            app.selected_scenario(),
+            Some(std::path::Path::new("scenarios/e1_lan_routers.toml"))
+        );
+    }
+
+    #[test]
+    fn idle_gui_shell_does_not_schedule_continuous_repaints() {
+        let mut app = WireStepApp::default();
+        let ctx = egui::Context::default();
+        let _warmup = ctx.run(egui::RawInput::default(), |ctx| {
+            app.render_shell(ctx);
+        });
+        let idle_frame = ctx.run(egui::RawInput::default(), |ctx| {
+            app.render_shell(ctx);
+        });
+        assert_eq!(
+            idle_frame.viewport_output[&egui::ViewportId::ROOT].repaint_delay,
+            std::time::Duration::MAX,
+            "idle GUI must sleep instead of forcing 60 Hz continuous repaints"
+        );
     }
 }
