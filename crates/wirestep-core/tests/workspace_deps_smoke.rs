@@ -1,18 +1,19 @@
+use std::fs;
 use std::io::Cursor;
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use etherparse::{NetSlice, SlicedPacket};
 use ipnet::Ipv4Net;
 use pcap_file::pcap::{PcapHeader, PcapPacket, PcapReader, PcapWriter};
 use pcap_file::{DataLink, TsResolution};
-use rand::{RngCore, SeedableRng};
+use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 #[test]
 fn core_version_is_exposed() {
-    assert_eq!(wirestep_core::CORE_VERSION, "0.1.0");
+    assert_eq!(wirestep_core::CORE_VERSION, "0.1.1");
 }
 
 #[test]
@@ -26,7 +27,15 @@ fn wirestep_core_manifest_isolates_cli_gui_and_oracle_deps() {
         .as_table()
         .expect("[dev-dependencies] table");
 
-    for forbidden in ["clap", "eframe", "egui", "egui_plot", "rfd", "etherparse"] {
+    for forbidden in [
+        "clap",
+        "eframe",
+        "egui",
+        "egui_plot",
+        "rfd",
+        "etherparse",
+        "getrandom",
+    ] {
         assert!(
             !deps.contains_key(forbidden),
             "wirestep-core [dependencies] must not contain {forbidden}"
@@ -35,6 +44,97 @@ fn wirestep_core_manifest_isolates_cli_gui_and_oracle_deps() {
     assert!(
         dev_deps.contains_key("etherparse"),
         "etherparse oracle must be in [dev-dependencies]"
+    );
+
+    let cli_manifest_text = include_str!("../../wirestep-cli/Cargo.toml");
+    let cli_doc: toml::Value =
+        toml::from_str(cli_manifest_text).expect("valid wirestep-cli Cargo.toml");
+    let cli_deps = cli_doc["dependencies"]
+        .as_table()
+        .expect("wirestep-cli [dependencies] table");
+    for forbidden_gui in ["eframe", "egui", "egui_plot", "rfd", "etherparse"] {
+        assert!(
+            !cli_deps.contains_key(forbidden_gui),
+            "wirestep-cli [dependencies] must not contain {forbidden_gui}"
+        );
+    }
+}
+
+#[test]
+fn workspace_disables_os_entropy_features_in_rand_crates() {
+    let root_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root_manifest =
+        fs::read_to_string(root_dir.join("Cargo.toml")).expect("read workspace Cargo.toml");
+    let root_doc: toml::Value = toml::from_str(&root_manifest).expect("valid workspace Cargo.toml");
+    let ws_deps = root_doc["workspace"]["dependencies"]
+        .as_table()
+        .expect("[workspace.dependencies] table");
+
+    for crate_name in ["rand", "rand_chacha"] {
+        let entry = ws_deps
+            .get(crate_name)
+            .and_then(toml::Value::as_table)
+            .unwrap_or_else(|| {
+                panic!("{crate_name} in [workspace.dependencies] must be a table disabling default-features")
+            });
+        assert_eq!(
+            entry.get("default-features").and_then(toml::Value::as_bool),
+            Some(false),
+            "{crate_name} must set default-features = false to exclude OS entropy and getrandom"
+        );
+    }
+
+    let core_manifest = include_str!("../Cargo.toml");
+    let core_doc: toml::Value =
+        toml::from_str(core_manifest).expect("valid wirestep-core Cargo.toml");
+    let core_deps = core_doc["dependencies"]
+        .as_table()
+        .expect("wirestep-core [dependencies] table");
+    for crate_name in ["rand", "rand_chacha"] {
+        if let Some(tbl) = core_deps.get(crate_name).and_then(toml::Value::as_table) {
+            assert_ne!(
+                tbl.get("default-features").and_then(toml::Value::as_bool),
+                Some(true),
+                "wirestep-core must not re-enable default-features on {crate_name}"
+            );
+            let features: Vec<&str> = tbl
+                .get("features")
+                .and_then(toml::Value::as_array)
+                .map(|arr| arr.iter().filter_map(toml::Value::as_str).collect())
+                .unwrap_or_default();
+            for forbidden_feat in ["std", "std_rng", "getrandom"] {
+                assert!(
+                    !features.contains(&forbidden_feat),
+                    "wirestep-core must not enable `{forbidden_feat}` on {crate_name}"
+                );
+            }
+        }
+    }
+
+    let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let tree_out = std::process::Command::new(cargo_bin)
+        .current_dir(&root_dir)
+        .args([
+            "tree",
+            "-p",
+            "wirestep-core",
+            "-e",
+            "normal",
+            "--target",
+            "all",
+            "--locked",
+        ])
+        .output()
+        .expect("run cargo tree -p wirestep-core");
+    assert!(
+        tree_out.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&tree_out.stderr)
+    );
+    let tree_stdout = String::from_utf8_lossy(&tree_out.stdout);
+    assert!(
+        !tree_stdout.contains("getrandom"),
+        "wirestep-core dependency tree across all targets must exclude `getrandom`, got:\n{tree_stdout}"
     );
 }
 
@@ -56,9 +156,12 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
     for expected in [
         "std::collections::HashMap",
         "std::collections::HashSet",
+        "std::hash::RandomState",
         "std::time::Instant",
         "std::time::SystemTime",
         "rand::rngs::ThreadRng",
+        "rand::rngs::OsRng",
+        "rand_core::OsRng",
     ] {
         assert!(
             type_paths.contains(&expected),
@@ -81,6 +184,7 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
         "rand::thread_rng",
         "rand::random",
         "rand::SeedableRng::from_entropy",
+        "rand_core::SeedableRng::from_entropy",
     ] {
         assert!(
             method_paths.contains(&expected),
@@ -94,6 +198,75 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
             !root_dir.join(forbidden_root).exists(),
             "workspace root must not define {forbidden_root} so wirestep-gui can use std::time::Instant"
         );
+    }
+}
+
+fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).expect("read src directory") {
+        let entry = entry.expect("dir entry");
+        let path = entry.path();
+        if path.is_dir() {
+            collect_rs_files(&path, out);
+        } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn find_forbidden_format_import(source: &str) -> Option<&'static str> {
+    const FORBIDDEN: [&str; 6] = [
+        "use toml",
+        "toml::",
+        "use pcap_file",
+        "pcap_file::",
+        "use csv",
+        "csv::",
+    ];
+    for line in source.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        for token in FORBIDDEN {
+            if code.contains(token) {
+                return Some(token);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn non_boundary_core_modules_never_import_format_io_crates() {
+    assert_eq!(
+        find_forbidden_format_import("use toml::Value;\n"),
+        Some("use toml")
+    );
+    assert_eq!(
+        find_forbidden_format_import("// toml::Value mentioned in a comment\npub struct Node;\n"),
+        None
+    );
+
+    let src_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    collect_rs_files(&src_dir, &mut files);
+    assert!(
+        !files.is_empty(),
+        "wirestep-core/src must contain .rs files"
+    );
+
+    for file in files {
+        let rel = file.strip_prefix(&src_dir).expect("under src/");
+        let is_boundary = rel == Path::new("scenario.rs")
+            || rel == Path::new("export.rs")
+            || rel.starts_with("export");
+        if is_boundary {
+            continue;
+        }
+        let content = fs::read_to_string(&file).expect("read source file");
+        if let Some(forbidden) = find_forbidden_format_import(&content) {
+            panic!(
+                "non-boundary module `src/{}` must not reference `{forbidden}` (Invariant 2)",
+                rel.display()
+            );
+        }
     }
 }
 
@@ -155,4 +328,5 @@ fn ipnet_handles_default_route_and_chacha8_is_deterministic() {
     let mut a = ChaCha8Rng::seed_from_u64(42);
     let mut b = ChaCha8Rng::seed_from_u64(42);
     assert_eq!(a.next_u64(), b.next_u64());
+    assert_eq!(a.gen_bool(0.25), b.gen_bool(0.25));
 }

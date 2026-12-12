@@ -4157,7 +4157,7 @@ dependencies = [
 
 [[package]]
 name = "wirestep-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap",
  "wirestep-core",
@@ -4165,7 +4165,7 @@ dependencies = [
 
 [[package]]
 name = "wirestep-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "csv",
  "etherparse",
@@ -4180,7 +4180,7 @@ dependencies = [
 
 [[package]]
 name = "wirestep-gui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "eframe",
  "egui",
