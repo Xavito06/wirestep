@@ -14,7 +14,7 @@ env:
 
 jobs:
   linux:
-    name: Linux (fmt, shell, MSRV 1.88, clippy, test, release)
+    name: Linux (fmt, shell, MSRV 1.89, clippy, test, release)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -32,10 +32,10 @@ jobs:
             libxkbcommon-dev \
             libssl-dev
 
-      - name: Install Rust stable and MSRV 1.88 toolchains
+      - name: Install Rust stable and MSRV 1.89 toolchains
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
-          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          rustup toolchain install 1.89.0 --profile minimal --no-self-update
           rustup default stable
 
       - name: Cache Cargo dependencies
@@ -66,8 +66,8 @@ jobs:
             exit 1
           fi
 
-      - name: Verify MSRV 1.88 compilation
-        run: cargo +1.88.0 check --workspace --all-targets --locked
+      - name: Verify MSRV 1.89 compilation
+        run: cargo +1.89.0 check --workspace --all-targets --locked
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

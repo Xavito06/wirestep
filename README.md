@@ -14,7 +14,7 @@
   <a href="https://github.com/Xavito06/wirestep/actions/workflows/ci.yml">
     <img alt="CI" src="https://github.com/Xavito06/wirestep/actions/workflows/ci.yml/badge.svg" />
   </a>
-  <img alt="Rust MSRV 1.88" src="https://img.shields.io/badge/MSRV-1.88-orange" />
+  <img alt="Rust MSRV 1.89" src="https://img.shields.io/badge/MSRV-1.89-orange" />
   <a href="#license">
     <img alt="License: MIT OR Apache-2.0" src="https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue" />
   </a>
@@ -59,7 +59,7 @@ See **[ARCHITECTURE.md](ARCHITECTURE.md)** for module boundaries, dependency inv
 
 ## Prerequisites
 
-* **Rust toolchain:** stable Rust **1.88 or newer**. The `rustfmt` and `clippy` components are required for the formatting and linting checks below (`rustup component add rustfmt clippy`).
+* **Rust toolchain:** stable Rust **1.89 or newer**. The `rustfmt` and `clippy` components are required for the formatting and linting checks below (`rustup component add rustfmt clippy`).
 * **Windows:** MSVC C++ Build Tools (standard Rust toolchain requirement); no extra native networking libraries (`libpcap` is not needed).
 * **Linux (Debian / Ubuntu):** Minimal VMs lacking a C linker need `build-essential` for any Rust build. CI ([`ci.yml`](.github/workflows/ci.yml)) and release ([`release.yml`](.github/workflows/release.yml)) workflows install `pkg-config` plus GTK3, XCB, `xkbcommon`, and OpenSSL development packages when building the full workspace including `wirestep-gui`:
 
@@ -121,7 +121,7 @@ The script checks for `ip`, `tc`, `ethtool`, `tcpdump`, `tshark`, `python3`, the
 
 ## Project Status
 
-* **Current version (`v0.1.1` — Phase 1):** 3-crate Cargo workspace scaffolding, `wirestep-core` compile-time OS-entropy exclusion + Clippy determinism guard and smoke tests, `wirestep-cli` stubs, non-blocking `wirestep-gui` shell, Windows/Linux `--locked` + MSRV `1.88` CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and target-pinned release automation ([`.github/workflows/release.yml`](.github/workflows/release.yml)), Ubuntu validation preflight script with `veth` offload neutralization, and 8-tool State-of-the-Art comparison.
+* **Current version (`v0.1.1` — Phase 1):** 3-crate Cargo workspace scaffolding, `wirestep-core` compile-time OS-entropy exclusion + Clippy determinism guard and smoke tests, `wirestep-cli` stubs, non-blocking `wirestep-gui` shell, Windows/Linux `--locked` + MSRV `1.89` CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) and target-pinned release automation ([`.github/workflows/release.yml`](.github/workflows/release.yml)), Ubuntu validation preflight script with `veth` offload neutralization, and 8-tool State-of-the-Art comparison.
 * **Upcoming milestones:**
   * `v0.2.0` (Phase 2): deterministic DES engine, `Host`/`Router`, L2/L3 codecs, `.toml` (`schema_version = 1`) scenario and `CommandLog` loader, and `wirestep-cli` (`run`/`bench`, optional `--commands`) execution.
   * `v0.3.0` (Phase 3): L2 switch, finite `pfifo` tail-drop, UDP codec, streaming `.pcap`/CSV exporters, and congestion, fault-injection, and scalability validation scenarios (see [docs/sota_comparison.md](docs/sota_comparison.md)).
