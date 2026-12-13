@@ -43,6 +43,8 @@ fi
 echo "[OK] Running with root privileges (EUID=0)"
 
 NS="wirestep_preflight_$$"
+# Invoked indirectly via `trap cleanup EXIT`.
+# shellcheck disable=SC2329
 cleanup() {
   ip netns del "$NS" 2>/dev/null || true
 }
