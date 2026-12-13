@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io::Cursor;
 use std::net::Ipv4Addr;
@@ -6,8 +7,15 @@ use std::time::Duration;
 
 use etherparse::{NetSlice, SlicedPacket};
 use ipnet::Ipv4Net;
-use pcap_file::pcap::{PcapHeader, PcapPacket, PcapReader, PcapWriter};
-use pcap_file::{DataLink, TsResolution};
+use pcap_file::pcapng::blocks::enhanced_packet::{EnhancedPacketBlock, EnhancedPacketOption};
+use pcap_file::pcapng::blocks::interface_description::{
+    InterfaceDescriptionBlock, InterfaceDescriptionOption,
+};
+use pcap_file::pcapng::blocks::interface_statistics::{
+    InterfaceStatisticsBlock, InterfaceStatisticsOption,
+};
+use pcap_file::pcapng::{Block, PcapNgBlock, PcapNgReader, PcapNgWriter};
+use pcap_file::DataLink;
 use rand::{Rng, RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
@@ -295,28 +303,78 @@ fn etherparse_017_decodes_ethernet_arp_frame() {
 }
 
 #[test]
-fn pcap_file_writes_nanosecond_ethernet_header_roundtrip() {
-    let header = PcapHeader {
-        datalink: DataLink::ETHERNET,
-        ts_resolution: TsResolution::NanoSecond,
-        ..PcapHeader::default()
-    };
+fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
     let mut buf = Vec::new();
     {
-        let mut writer = PcapWriter::with_header(&mut buf, header).expect("write header");
+        let mut writer = PcapNgWriter::new(&mut buf).expect("write pcapng section header");
+        for iface_name in ["host_a:eth0", "r1:eth0"] {
+            let idb = InterfaceDescriptionBlock {
+                linktype: DataLink::ETHERNET,
+                snaplen: 0xFFFF,
+                options: vec![
+                    InterfaceDescriptionOption::IfName(Cow::Borrowed(iface_name)),
+                    InterfaceDescriptionOption::IfTsResol(9), // 10^-9 s (nanoseconds)
+                ],
+            };
+            writer.write_block(&idb.into_block()).expect("write IDB");
+        }
         let payload = [0u8; 60];
-        let pkt = PcapPacket::new(Duration::from_nanos(1_000_123), 60, &payload[..]);
-        writer.write_packet(&pkt).expect("write packet");
+        let epb = EnhancedPacketBlock {
+            interface_id: 1,
+            timestamp: Duration::from_nanos(1_000_123),
+            original_len: 60,
+            data: Cow::Borrowed(&payload),
+            options: vec![
+                EnhancedPacketOption::Flags(0x0000_0002), // outbound
+                EnhancedPacketOption::Comment(Cow::Borrowed("pkt_id=1 qlen=0/16 qwait_us=0")),
+            ],
+        };
+        writer.write_block(&epb.into_block()).expect("write EPB");
+        let isb = InterfaceStatisticsBlock {
+            interface_id: 1,
+            timestamp: 0,
+            options: vec![InterfaceStatisticsOption::IsbIfDrop(0)],
+        };
+        writer.write_block(&isb.into_block()).expect("write ISB");
     }
-    let mut reader = PcapReader::new(Cursor::new(&buf)).expect("read back pcap");
-    assert_eq!(reader.header().datalink, DataLink::ETHERNET);
-    assert_eq!(reader.header().ts_resolution, TsResolution::NanoSecond);
-    let read_pkt = reader
-        .next_packet()
-        .expect("one packet")
-        .expect("valid packet");
-    assert_eq!(read_pkt.timestamp, Duration::from_nanos(1_000_123));
-    assert_eq!(read_pkt.orig_len, 60);
+
+    let mut reader = PcapNgReader::new(Cursor::new(&buf)).expect("read back pcapng");
+    let mut saw_epb = false;
+    let mut saw_isb = false;
+    while let Some(block) = reader.next_block() {
+        match block.expect("valid pcapng block") {
+            Block::EnhancedPacket(pkt) => {
+                assert_eq!(pkt.interface_id, 1);
+                assert_eq!(pkt.timestamp, Duration::from_nanos(1_000_123));
+                assert_eq!(pkt.original_len, 60);
+                assert!(pkt
+                    .options
+                    .iter()
+                    .any(|o| matches!(o, EnhancedPacketOption::Comment(c) if c == "pkt_id=1 qlen=0/16 qwait_us=0")));
+                saw_epb = true;
+            }
+            Block::InterfaceStatistics(isb) => {
+                assert_eq!(isb.interface_id, 1);
+                assert!(isb
+                    .options
+                    .iter()
+                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbIfDrop(0))));
+                saw_isb = true;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(reader.interfaces().len(), 2);
+    assert!(reader.interfaces()[0]
+        .options
+        .iter()
+        .any(|o| matches!(o, InterfaceDescriptionOption::IfName(n) if n == "host_a:eth0")));
+    assert!(reader.interfaces()[1]
+        .options
+        .iter()
+        .any(|o| matches!(o, InterfaceDescriptionOption::IfTsResol(9))));
+    assert!(saw_epb);
+    assert!(saw_isb);
 }
 
 #[test]
