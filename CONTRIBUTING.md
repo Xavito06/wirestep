@@ -47,6 +47,7 @@ for f in validation/*.sh; do
     echo "CR byte found in $f" >&2
     exit 1
   fi
+  shellcheck "$f" || exit 1
 done
 ```
 
