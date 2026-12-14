@@ -19,6 +19,27 @@ _No unreleased changes yet._
 
 ---
 
+## [0.1.2] - 2026-12-14
+
+Pre-Phase 2 hardening: `.pcapng` CLI contract alignment, Windows release GUI subsystem, release tag verification, and expanded workspace/preflight guards.
+
+### Added
+* **Static `clap` CLI schema test (`crates/wirestep-cli/src/main.rs`):** added inline `verify_cli_definition` (`Cli::command().debug_assert()`) alongside module-level `//!` documentation across all three crate roots (`wirestep-core`, `wirestep-cli`, `wirestep-gui`).
+* **Release tag consistency check (`.github/workflows/release.yml`):** verifies `github.ref_name` matches `v<workspace.package.version>` from `Cargo.toml` before running tests and building release archives.
+* **CI concurrency policy (`.github/workflows/ci.yml`):** cancels superseded pull-request runs automatically without interrupting `main` branch builds.
+* **Core `ipnet` layering check (`crates/wirestep-core/tests/workspace_deps_smoke.rs`):** scans `src/des/` and `src/proto/` to prevent accidental `ipnet` imports in kernel/codec layers ahead of Phase 2.
+
+### Changed
+* **CLI `.pcapng` & benchmark contract (`crates/wirestep-cli/src/main.rs`, `crates/wirestep-cli/tests/cli_contract.rs`):** aligned `run` flags with the unified `.pcapng` specification (`--pcap-out <file.pcapng>` now works standalone to capture all interfaces, with optional `--pcap-iface <node:iface>` requiring `--pcap-out`, replacing `--pcap-link`), and switched `bench --repeats` to `NonZeroUsize` so `--repeats 0` is rejected at parse time.
+* **Workspace version smoke test (`crates/wirestep-core/tests/workspace_deps_smoke.rs`):** validates `wirestep_core::CORE_VERSION` dynamically against `[workspace.package].version` in root `Cargo.toml` and asserts 3-part numeric SemVer formatting instead of a hardcoded version literal.
+* **Ubuntu preflight library checks (`validation/check_ubuntu_vm.sh`):** expanded `pkg-config --exists` to verify `xcb-render`, `xcb-shape`, `xcb-xfixes`, and `openssl` in addition to `gtk+-3.0` and `xkbcommon`.
+
+### Fixed
+* **Windows release GUI console suppression & dialog thread safety (`crates/wirestep-gui/src/main.rs`):** added `#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]` so Windows `--release` binaries do not spawn an empty console window behind the GUI, and switched background `rfd` dialog launching to a named `thread::Builder` that handles spawn errors without panicking.
+* **CI single-`egui` diagnostic & doc nomenclature (`.github/workflows/ci.yml`, `CONTRIBUTING.md`, `CHANGELOG.md`):** guarded `grep -Ec '^egui v'` with `|| true` so a zero-match case prints the explicit diagnostic under `pipefail`, and updated remaining `.pcap` / `PcapSink` references to `.pcapng` / `PcapNgSink`.
+
+---
+
 ## [0.1.1] - 2026-12-13
 
 Phase 1 architecture, determinism, CI/release, validation preflight, GUI responsiveness, and State-of-the-Art hardening.
@@ -63,10 +84,11 @@ Phase 1 workspace scaffolding, determinism lint guard, CI/release automation, Ub
 High-level upcoming milestones (see [README.md#project-status](README.md#project-status) and [ARCHITECTURE.md](ARCHITECTURE.md) for architecture and details):
 
 * **Phase 2 (`0.2.0`):** `wirestep-core` deterministic Discrete-Event Simulation (DES) engine, streaming trace and read-only inspection APIs, Ethernet II / ARP / IPv4 / ICMPv4 codecs (`etherparse` differential oracle tests), `Host`/`Router`, `.toml` v1 scenario and `CommandLog` loader, `wirestep-cli` `run`/`bench` (and `--commands`) execution, and routing/ARP scenario `E1`.
-* **Phase 3 (`0.3.0`):** L2 switch, finite `pfifo` tail-drop congestion modeling, core L2 broadcast-storm circuit breaker, UDP codec and Constant Bit Rate (CBR)/burst traffic generators, streaming `PcapSink`/`CsvSink` exporters connected to `wirestep-cli` export flags, and congestion (`E2`), fault-injection/storm (`E3`), and scalability (`E4`) validation scenarios.
+* **Phase 3 (`0.3.0`):** L2 switch, finite `pfifo` tail-drop congestion modeling, core L2 broadcast-storm circuit breaker, UDP codec and Constant Bit Rate (CBR)/burst traffic generators, streaming `PcapNgSink`/`CsvSink` exporters connected to `wirestep-cli` export flags, and congestion (`E2`), fault-injection/storm (`E3`), and scalability (`E4`) validation scenarios.
 * **Phase 4 (`0.4.0`):** Native `wirestep-gui` interactive topology canvas, logarithmic playback speed scale, `CommandLog` rewind scrubber, packet/table inspectors, and circuit-breaker status UI.
 * **Phase 5 (`1.0.0`):** Cross-validation against analytical D/D/1/K queueing models and Linux `ip netns`/`tc`/`netem`, script-generated validation plots, and the stable `1.0.0` MVP release.
 
-[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/Xavito06/wirestep/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Xavito06/wirestep/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Xavito06/wirestep/releases/tag/v0.1.0
