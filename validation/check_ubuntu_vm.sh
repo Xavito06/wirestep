@@ -28,12 +28,12 @@ if ! python3 -c "import matplotlib" >/dev/null 2>&1; then
 fi
 echo "[OK] Python matplotlib import succeeded"
 
-if ! pkg-config --exists gtk+-3.0 xkbcommon; then
-  echo "[FAIL] Missing GUI build libraries for pkg-config (gtk+-3.0 and/or xkbcommon)." >&2
+if ! pkg-config --exists gtk+-3.0 xkbcommon xcb-render xcb-shape xcb-xfixes openssl; then
+  echo "[FAIL] Missing GUI/SSL build libraries for pkg-config (gtk+-3.0, xkbcommon, xcb-render, xcb-shape, xcb-xfixes, openssl)." >&2
   echo "       Install on Ubuntu with: sudo apt-get install -y pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev" >&2
   exit 1
 fi
-echo "[OK] GUI build libraries present (gtk+-3.0, xkbcommon)"
+echo "[OK] GUI/SSL build libraries present (gtk+-3.0, xkbcommon, xcb-render, xcb-shape, xcb-xfixes, openssl)"
 
 if [[ $EUID -ne 0 ]]; then
   echo "[FAIL] Root privileges are required to test ip netns and tc qdiscs." >&2

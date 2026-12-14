@@ -30,6 +30,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Verify tag matches workspace version
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          ws_version="$(awk '
+            /^\[workspace\.package\]/ { in_sec = 1; next }
+            /^\[/ { in_sec = 0 }
+            in_sec && /^version[[:space:]]*=/ {
+              gsub(/^[^"]*"|"[^"]*$/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)"
+          if [[ -z "$ws_version" ]]; then
+            echo "Could not parse [workspace.package].version from Cargo.toml" >&2
+            exit 1
+          fi
+          expected_tag="v${ws_version}"
+          if [[ "${TAG_NAME}" != "${expected_tag}" ]]; then
+            echo "Tag ${TAG_NAME} does not match Cargo.toml workspace version (${expected_tag})" >&2
+            exit 1
+          fi
+          echo "Verified tag ${TAG_NAME} matches Cargo.toml version ${ws_version}"
+
       - name: Install Linux GUI system dependencies
         if: runner.os == 'Linux'
         run: |
