@@ -28,25 +28,28 @@ fn version_matches_wirestep_core_version() {
 }
 
 #[test]
-fn run_rejects_pcap_link_without_pcap_out() {
+fn run_rejects_pcap_iface_without_pcap_out() {
     let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args(["run", "scenario.toml", "--pcap-link", "link_a_s1"])
+        .args(["run", "scenario.toml", "--pcap-iface", "host_a:eth0"])
         .output()
-        .expect("run wirestep-cli with incomplete pcap flags");
+        .expect("run wirestep-cli with pcap-iface without pcap-out");
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--pcap-out"));
 }
 
 #[test]
-fn run_rejects_pcap_out_without_pcap_link() {
+fn run_accepts_pcap_out_without_pcap_iface_for_all_interfaces() {
     let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args(["run", "scenario.toml", "--pcap-out", "capture.pcap"])
+        .args(["run", "scenario.toml", "--pcap-out", "capture.pcapng"])
         .output()
-        .expect("run wirestep-cli with incomplete pcap flags");
-    assert!(!out.status.success());
+        .expect("run wirestep-cli with standalone pcap-out");
+    assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("--pcap-link"));
+    assert!(
+        stderr.contains("Phase 2"),
+        "expected clean Phase 1 stub message, got: {stderr}"
+    );
 }
 
 #[test]
@@ -76,10 +79,10 @@ fn run_accepts_paired_pcap_and_csv_flags() {
         .args([
             "run",
             "scenario.toml",
-            "--pcap-link",
-            "link_a_s1",
             "--pcap-out",
-            "capture.pcap",
+            "capture.pcapng",
+            "--pcap-iface",
+            "host_a:eth0",
             "--csv-dir",
             "out_csv",
         ])
@@ -114,4 +117,15 @@ fn bench_accepts_scenario_commands_seed_and_repeats_flags() {
         stderr.contains("Phase 2"),
         "expected clean Phase 1 stub message, got: {stderr}"
     );
+}
+
+#[test]
+fn bench_rejects_zero_repeats() {
+    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
+        .args(["bench", "scenario.toml", "--repeats", "0"])
+        .output()
+        .expect("run wirestep-cli bench with zero repeats");
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--repeats"));
 }

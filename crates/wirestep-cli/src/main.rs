@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
+//! Headless CLI frontend for the `wirestep` discrete-event network simulator.
 
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -18,7 +20,7 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Execute a scenario and optionally export PCAP and CSV traces.
+    /// Execute a scenario and optionally export `.pcapng` and CSV traces.
     Run {
         /// Path to the scenario TOML file.
         scenario: PathBuf,
@@ -28,17 +30,17 @@ enum Commands {
         /// Optional PRNG seed overriding the scenario file.
         #[arg(long)]
         seed: Option<u64>,
-        /// Link identifier to capture into a PCAP file (requires --pcap-out).
-        #[arg(long, requires = "pcap_out")]
-        pcap_link: Option<String>,
-        /// Output PCAP file path (requires --pcap-link).
-        #[arg(long, requires = "pcap_link")]
+        /// Output `.pcapng` capture file path (captures all topology interfaces unless `--pcap-iface` is set).
+        #[arg(long)]
         pcap_out: Option<PathBuf>,
-        /// Directory where CSV metrics (packets, queue_series, summary) will be written.
+        /// Optional `node:iface` filter for `.pcapng` capture (requires `--pcap-out`).
+        #[arg(long, requires = "pcap_out")]
+        pcap_iface: Option<String>,
+        /// Directory where CSV metrics (`packets.csv`, `queue_series.csv`, `summary.csv`) will be written.
         #[arg(long)]
         csv_dir: Option<PathBuf>,
     },
-    /// Benchmark simulation throughput without trace I/O (NullSink).
+    /// Benchmark simulation throughput without trace I/O (`NullSink`).
     Bench {
         /// Path to the scenario TOML file.
         scenario: PathBuf,
@@ -48,9 +50,9 @@ enum Commands {
         /// Optional PRNG seed overriding the scenario file.
         #[arg(long)]
         seed: Option<u64>,
-        /// Number of benchmark repetitions.
-        #[arg(long, default_value_t = 1)]
-        repeats: usize,
+        /// Number of benchmark repetitions (must be >= 1).
+        #[arg(long, default_value_t = NonZeroUsize::MIN)]
+        repeats: NonZeroUsize,
     },
 }
 
@@ -62,14 +64,14 @@ fn main() -> ExitCode {
             scenario,
             commands,
             seed,
-            pcap_link,
             pcap_out,
+            pcap_iface,
             csv_dir,
         } => {
             eprintln!(
                 "wirestep-cli v{}: `run` simulation execution lands in Phase 2 \
                  (scenario={}, commands={commands:?}, seed={seed:?}, \
-                 pcap_link={pcap_link:?}, pcap_out={pcap_out:?}, csv_dir={csv_dir:?})",
+                 pcap_out={pcap_out:?}, pcap_iface={pcap_iface:?}, csv_dir={csv_dir:?})",
                 wirestep_core::CORE_VERSION,
                 scenario.display(),
             );
@@ -90,4 +92,16 @@ fn main() -> ExitCode {
     }
 
     ExitCode::from(2)
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::Cli;
+
+    #[test]
+    fn verify_cli_definition() {
+        Cli::command().debug_assert();
+    }
 }
