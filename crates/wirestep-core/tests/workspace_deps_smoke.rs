@@ -21,7 +21,26 @@ use rand_chacha::ChaCha8Rng;
 
 #[test]
 fn core_version_is_exposed() {
-    assert_eq!(wirestep_core::CORE_VERSION, "0.1.1");
+    let root_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let root_manifest =
+        fs::read_to_string(root_dir.join("Cargo.toml")).expect("read workspace Cargo.toml");
+    let root_doc: toml::Value = toml::from_str(&root_manifest).expect("valid workspace Cargo.toml");
+    let expected_version = root_doc["workspace"]["package"]["version"]
+        .as_str()
+        .expect("[workspace.package].version string");
+
+    assert_eq!(wirestep_core::CORE_VERSION, expected_version);
+    let parts: Vec<&str> = wirestep_core::CORE_VERSION.split('.').collect();
+    assert_eq!(
+        parts.len(),
+        3,
+        "CORE_VERSION must be a 3-part SemVer string"
+    );
+    assert!(
+        parts.iter().all(|p| p.parse::<u64>().is_ok()),
+        "CORE_VERSION components must be numeric, got {}",
+        wirestep_core::CORE_VERSION
+    );
 }
 
 #[test]
@@ -241,6 +260,19 @@ fn find_forbidden_format_import(source: &str) -> Option<&'static str> {
     None
 }
 
+fn find_forbidden_ipnet_import(source: &str) -> Option<&'static str> {
+    const FORBIDDEN: [&str; 2] = ["use ipnet", "ipnet::"];
+    for line in source.lines() {
+        let code = line.split("//").next().unwrap_or("").trim();
+        for token in FORBIDDEN {
+            if code.contains(token) {
+                return Some(token);
+            }
+        }
+    }
+    None
+}
+
 #[test]
 fn non_boundary_core_modules_never_import_format_io_crates() {
     assert_eq!(
@@ -249,6 +281,16 @@ fn non_boundary_core_modules_never_import_format_io_crates() {
     );
     assert_eq!(
         find_forbidden_format_import("// toml::Value mentioned in a comment\npub struct Node;\n"),
+        None
+    );
+    assert_eq!(
+        find_forbidden_ipnet_import("use ipnet::Ipv4Net;\n"),
+        Some("use ipnet")
+    );
+    assert_eq!(
+        find_forbidden_ipnet_import(
+            "// ipnet::Ipv4Net mentioned in a comment\npub struct Event;\n"
+        ),
         None
     );
 
@@ -262,13 +304,28 @@ fn non_boundary_core_modules_never_import_format_io_crates() {
 
     for file in files {
         let rel = file.strip_prefix(&src_dir).expect("under src/");
+        let content = fs::read_to_string(&file).expect("read source file");
+
+        let is_ipnet_forbidden_layer = rel == Path::new("des.rs")
+            || rel.starts_with("des")
+            || rel == Path::new("proto.rs")
+            || rel.starts_with("proto");
+        if is_ipnet_forbidden_layer {
+            if let Some(forbidden) = find_forbidden_ipnet_import(&content) {
+                panic!(
+                    "core kernel/codec module `src/{}` must not reference `{forbidden}`",
+                    rel.display()
+                );
+            }
+        }
+
         let is_boundary = rel == Path::new("scenario.rs")
+            || rel.starts_with("scenario")
             || rel == Path::new("export.rs")
             || rel.starts_with("export");
         if is_boundary {
             continue;
         }
-        let content = fs::read_to_string(&file).expect("read source file");
         if let Some(forbidden) = find_forbidden_format_import(&content) {
             panic!(
                 "non-boundary module `src/{}` must not reference `{forbidden}` (Invariant 2)",
