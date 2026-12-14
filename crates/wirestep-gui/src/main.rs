@@ -1,4 +1,6 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![forbid(unsafe_code)]
+//! Native desktop GUI frontend (`eframe`/`egui` 0.29) for the `wirestep` network simulator.
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -71,13 +73,17 @@ impl WireStepApp {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        self.attach_scenario_dialog_receiver(rx);
         let repaint_ctx = ctx.clone();
-        thread::spawn(move || {
-            let picked = scenario_open_dialog().pick_file();
-            let _ = tx.send(picked);
-            repaint_ctx.request_repaint();
-        });
+        let spawn_result = thread::Builder::new()
+            .name("wirestep-file-dialog".into())
+            .spawn(move || {
+                let picked = scenario_open_dialog().pick_file();
+                let _ = tx.send(picked);
+                repaint_ctx.request_repaint();
+            });
+        if spawn_result.is_ok() {
+            self.attach_scenario_dialog_receiver(rx);
+        }
     }
 
     pub fn render_shell(&mut self, ctx: &egui::Context) {
