@@ -14,4 +14,7 @@ disallowed-methods = [
   { path = "rand::random", reason = "Use seeded ChaCha8Rng in wirestep-core for strict determinism", allow-invalid = true },
   { path = "rand::SeedableRng::from_entropy", reason = "Use explicit seed_from_u64 in wirestep-core for strict determinism", allow-invalid = true },
   { path = "rand_core::SeedableRng::from_entropy", reason = "Use explicit seed_from_u64 in wirestep-core for strict determinism", allow-invalid = true },
+  { path = "rand::Rng::gen_bool", reason = "Use raw next_u32() integer thresholds (loss_ppm) instead of rand distributions for cross-version determinism" },
+  { path = "rand::Rng::gen_range", reason = "Use raw next_u32()/next_u64() integer math instead of rand distributions for cross-version determinism" },
+  { path = "std::env::var", reason = "Do not read host environment variables inside wirestep-core for strict determinism" },
 ]

@@ -15,8 +15,8 @@ use pcap_file::pcapng::blocks::interface_statistics::{
     InterfaceStatisticsBlock, InterfaceStatisticsOption,
 };
 use pcap_file::pcapng::{Block, PcapNgBlock, PcapNgReader, PcapNgWriter};
-use pcap_file::DataLink;
-use rand::{Rng, RngCore, SeedableRng};
+use pcap_file::{DataLink, Endianness};
+use rand::{RngCore, SeedableRng};
 use rand_chacha::ChaCha8Rng;
 
 #[test]
@@ -138,6 +138,7 @@ fn workspace_disables_os_entropy_features_in_rand_crates() {
         }
     }
 
+    #[allow(clippy::disallowed_methods)]
     let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let tree_out = std::process::Command::new(cargo_bin)
         .current_dir(&root_dir)
@@ -212,6 +213,9 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
         "rand::random",
         "rand::SeedableRng::from_entropy",
         "rand_core::SeedableRng::from_entropy",
+        "rand::Rng::gen_bool",
+        "rand::Rng::gen_range",
+        "std::env::var",
     ] {
         assert!(
             method_paths.contains(&expected),
@@ -306,7 +310,8 @@ fn non_boundary_core_modules_never_import_format_io_crates() {
         let rel = file.strip_prefix(&src_dir).expect("under src/");
         let content = fs::read_to_string(&file).expect("read source file");
 
-        let is_ipnet_forbidden_layer = rel == Path::new("des.rs")
+        let is_ipnet_forbidden_layer = rel == Path::new("ids.rs")
+            || rel == Path::new("des.rs")
             || rel.starts_with("des")
             || rel == Path::new("proto.rs")
             || rel.starts_with("proto");
@@ -363,7 +368,8 @@ fn etherparse_017_decodes_ethernet_arp_frame() {
 fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
     let mut buf = Vec::new();
     {
-        let mut writer = PcapNgWriter::new(&mut buf).expect("write pcapng section header");
+        let mut writer = PcapNgWriter::with_endianness(&mut buf, Endianness::Little)
+            .expect("write pcapng section header");
         for iface_name in ["host_a:eth0", "r1:eth0"] {
             let idb = InterfaceDescriptionBlock {
                 linktype: DataLink::ETHERNET,
@@ -383,14 +389,19 @@ fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
             data: Cow::Borrowed(&payload),
             options: vec![
                 EnhancedPacketOption::Flags(0x0000_0002), // outbound
-                EnhancedPacketOption::Comment(Cow::Borrowed("pkt_id=1 qlen=0/16 qwait_us=0")),
+                EnhancedPacketOption::Comment(Cow::Borrowed(
+                    "fid=1 parent=none dg=1 qlen=0/16 qwait_us=0",
+                )),
             ],
         };
         writer.write_block(&epb.into_block()).expect("write EPB");
         let isb = InterfaceStatisticsBlock {
             interface_id: 1,
             timestamp: 0,
-            options: vec![InterfaceStatisticsOption::IsbIfDrop(0)],
+            options: vec![
+                InterfaceStatisticsOption::IsbIfDrop(0),
+                InterfaceStatisticsOption::IsbOsDrop(0),
+            ],
         };
         writer.write_block(&isb.into_block()).expect("write ISB");
     }
@@ -407,7 +418,7 @@ fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
                 assert!(pkt
                     .options
                     .iter()
-                    .any(|o| matches!(o, EnhancedPacketOption::Comment(c) if c == "pkt_id=1 qlen=0/16 qwait_us=0")));
+                    .any(|o| matches!(o, EnhancedPacketOption::Comment(c) if c == "fid=1 parent=none dg=1 qlen=0/16 qwait_us=0")));
                 saw_epb = true;
             }
             Block::InterfaceStatistics(isb) => {
@@ -416,6 +427,10 @@ fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
                     .options
                     .iter()
                     .any(|o| matches!(o, InterfaceStatisticsOption::IsbIfDrop(0))));
+                assert!(isb
+                    .options
+                    .iter()
+                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbOsDrop(0))));
                 saw_isb = true;
             }
             _ => {}
@@ -443,5 +458,5 @@ fn ipnet_handles_default_route_and_chacha8_is_deterministic() {
     let mut a = ChaCha8Rng::seed_from_u64(42);
     let mut b = ChaCha8Rng::seed_from_u64(42);
     assert_eq!(a.next_u64(), b.next_u64());
-    assert_eq!(a.gen_bool(0.25), b.gen_bool(0.25));
+    assert_eq!(a.next_u32(), b.next_u32());
 }
