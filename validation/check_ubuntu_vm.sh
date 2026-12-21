@@ -6,7 +6,7 @@ set -euo pipefail
 # tc htb+pfifo separated from netem, tc JSON stats), packet capture/dissection tools, matplotlib,
 # and wirestep-gui build libraries.
 
-REQUIRED_BINS=(ip tc ethtool tcpdump tshark python3 pkg-config)
+REQUIRED_BINS=(ip tc ethtool tcpdump tshark traceroute ping python3 pkg-config)
 missing_bins=()
 for bin in "${REQUIRED_BINS[@]}"; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -16,7 +16,7 @@ done
 
 if (( ${#missing_bins[@]} > 0 )); then
   echo "[FAIL] Missing required CLI tools: ${missing_bins[*]}" >&2
-  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump tshark python3 python3-matplotlib pkg-config" >&2
+  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump tshark traceroute iputils-ping python3 python3-matplotlib pkg-config" >&2
   exit 1
 fi
 echo "[OK] Required CLI tools present: ${REQUIRED_BINS[*]}"
@@ -28,12 +28,12 @@ if ! python3 -c "import matplotlib" >/dev/null 2>&1; then
 fi
 echo "[OK] Python matplotlib import succeeded"
 
-if ! pkg-config --exists gtk+-3.0 xkbcommon xcb-render xcb-shape xcb-xfixes openssl; then
-  echo "[FAIL] Missing GUI/SSL build libraries for pkg-config (gtk+-3.0, xkbcommon, xcb-render, xcb-shape, xcb-xfixes, openssl)." >&2
-  echo "       Install on Ubuntu with: sudo apt-get install -y pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libssl-dev" >&2
+if ! pkg-config --exists xkbcommon xcb-render xcb-shape xcb-xfixes; then
+  echo "[FAIL] Missing GUI build libraries for pkg-config (xkbcommon, xcb-render, xcb-shape, xcb-xfixes)." >&2
+  echo "       Install on Ubuntu with: sudo apt-get install -y pkg-config libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev" >&2
   exit 1
 fi
-echo "[OK] GUI/SSL build libraries present (gtk+-3.0, xkbcommon, xcb-render, xcb-shape, xcb-xfixes, openssl)"
+echo "[OK] GUI build libraries present (xkbcommon, xcb-render, xcb-shape, xcb-xfixes)"
 
 if [[ $EUID -ne 0 ]]; then
   echo "[FAIL] Root privileges are required to test ip netns and tc qdiscs." >&2
@@ -60,7 +60,12 @@ if ! ip -n "$NS" link add veth_a type veth peer name veth_b; then
 fi
 ip -n "$NS" link set veth_a up
 ip -n "$NS" link set veth_b up
-echo "[OK] Created temporary network namespace '$NS' with veth_a <-> veth_b"
+if ! ip -n "$NS" link add br0 type bridge; then
+  echo "[FAIL] Could not create Linux bridge 'br0' inside '$NS' (ensure kernel module 'bridge' is available)." >&2
+  exit 1
+fi
+ip -n "$NS" link set br0 up
+echo "[OK] Created temporary network namespace '$NS' with veth_a <-> veth_b and bridge br0"
 
 # Neutralize checksum (CHECKSUM_PARTIAL) and segmentation offloads (TSO/GSO/GRO) on both veth ends
 # so tcpdump/tshark observe finalized UDP/IP checksums and htb/netem meter MTU-sized frames.
