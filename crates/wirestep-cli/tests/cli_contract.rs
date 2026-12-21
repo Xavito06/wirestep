@@ -129,3 +129,20 @@ fn bench_rejects_zero_repeats() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--repeats"));
 }
+
+#[test]
+fn cli_rejects_seed_above_i64_max() {
+    let too_large = (i64::MAX as u64 + 1).to_string();
+    for subcmd in ["run", "bench"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
+            .args([subcmd, "scenario.toml", "--seed", &too_large])
+            .output()
+            .expect("run wirestep-cli with out-of-range seed");
+        assert!(
+            !out.status.success(),
+            "{subcmd} must reject --seed > i64::MAX"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains("--seed"));
+    }
+}

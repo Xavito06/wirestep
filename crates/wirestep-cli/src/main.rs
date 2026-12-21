@@ -27,8 +27,8 @@ enum Commands {
         /// Optional recorded command log (.toml) to replay.
         #[arg(long)]
         commands: Option<PathBuf>,
-        /// Optional PRNG seed overriding the scenario file.
-        #[arg(long)]
+        /// Optional PRNG seed overriding the scenario file (TOML-compatible range `0..=i64::MAX`).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(..=i64::MAX as u64))]
         seed: Option<u64>,
         /// Output `.pcapng` capture file path (captures all topology interfaces unless `--pcap-iface` is set).
         #[arg(long)]
@@ -47,8 +47,8 @@ enum Commands {
         /// Optional recorded command log (.toml) to replay.
         #[arg(long)]
         commands: Option<PathBuf>,
-        /// Optional PRNG seed overriding the scenario file.
-        #[arg(long)]
+        /// Optional PRNG seed overriding the scenario file (TOML-compatible range `0..=i64::MAX`).
+        #[arg(long, value_parser = clap::value_parser!(u64).range(..=i64::MAX as u64))]
         seed: Option<u64>,
         /// Number of benchmark repetitions (must be >= 1).
         #[arg(long, default_value_t = NonZeroUsize::MIN)]
