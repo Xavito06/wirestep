@@ -15,7 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-_No unreleased changes yet._
+### Added
+* **Expanded `wirestep-core` determinism guardrails (`crates/wirestep-core/clippy.toml`, `crates/wirestep-core/tests/workspace_deps_smoke.rs`):** extended disallowed methods from 12 to 15 paths (`rand::Rng::gen_bool`, `rand::Rng::gen_range`, and `std::env::var`), added `src/ids.rs` to the `ipnet` import-confinement check, and updated the `.pcapng` smoke test to verify explicit `Endianness::Little`, `fid`/`parent`/`dg` comments, and `IsbIfDrop(0)` + `IsbOsDrop(0)`.
+* **Rustdoc CI gate (`.github/workflows/ci.yml`):** added `RUSTDOCFLAGS="-D warnings" cargo doc -p wirestep-core --no-deps --locked` on Linux CI.
+
+### Changed
+* **TOML-safe CLI seed range (`crates/wirestep-cli/src/main.rs`, `crates/wirestep-cli/tests/cli_contract.rs`):** bounded `--seed` in `run` and `bench` to `0..=i64::MAX` so CLI overrides stay representable in TOML integer fields, with integration test coverage.
+* **Ubuntu preflight & Linux CI dependencies (`validation/check_ubuntu_vm.sh`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`):** added `traceroute`, `ping`, and Linux `bridge` (`br0`) verification to the Ubuntu VM preflight, removed unused `libgtk-3-dev`/`libssl-dev` (`gtk+-3.0`/`openssl`) build requirements, and hardened the single-`egui` CI check.
+* **Pre-Phase 2 architecture & specification alignment (`ARCHITECTURE.md`, `CONTRIBUTING.md`, `README.md`, `docs/sota_comparison.md`):** integrated R1–R3 audit contracts ahead of Phase 2 (`EventClass` ordering with `CommandLog` merged outside the heap, per-link/dir `ChaCha8Rng` with integer `loss_ppm`, `src/ids.rs` + `PortRef`, `FrameId`/`DatagramId`, `TraceEvent::{FrameEnqueued, NodeDrop, PingTimeout}`, `Node::on_link_state`, Sans-I/O `Link` + `action_buf` `mem::take`, `export/{pcapng_sink,csv_sink}.rs`, and `CsvSink` memory semantics).
 
 ---
 
