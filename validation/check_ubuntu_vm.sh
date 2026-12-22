@@ -6,7 +6,7 @@ set -euo pipefail
 # tc htb+pfifo separated from netem, tc JSON stats), packet capture/dissection tools, matplotlib,
 # and wirestep-gui build libraries.
 
-REQUIRED_BINS=(ip tc ethtool tcpdump tshark traceroute ping python3 pkg-config)
+REQUIRED_BINS=(ip tc ethtool tcpdump tshark traceroute ping python3 pkg-config nproc taskset chrt)
 missing_bins=()
 for bin in "${REQUIRED_BINS[@]}"; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -20,6 +20,20 @@ if (( ${#missing_bins[@]} > 0 )); then
   exit 1
 fi
 echo "[OK] Required CLI tools present: ${REQUIRED_BINS[*]}"
+
+cpu_count="$(nproc)"
+if (( cpu_count < 2 )); then
+  echo "[FAIL] At least 2 vCPUs are required (nproc=${cpu_count}) so udp_probe.py can be pinned away from veth/htb softirqs." >&2
+  exit 1
+fi
+echo "[OK] CPU count check passed (nproc=${cpu_count} >= 2)"
+
+tcpdump_help="$(tcpdump --help 2>&1 || true)"
+if [[ "$tcpdump_help" != *"time-stamp-precision"* ]]; then
+  echo "[FAIL] tcpdump does not report --time-stamp-precision=nano support." >&2
+  exit 1
+fi
+echo "[OK] tcpdump supports --time-stamp-precision=nano"
 
 if ! python3 -c "import matplotlib" >/dev/null 2>&1; then
   echo "[FAIL] Python module 'matplotlib' is not importable by python3." >&2

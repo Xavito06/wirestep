@@ -399,8 +399,9 @@ fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
             interface_id: 1,
             timestamp: 0,
             options: vec![
-                InterfaceStatisticsOption::IsbIfDrop(0),
+                // IETF PCAPNG semantics: IsbOsDrop = capture drops (0), IsbIfDrop = qdisc queue drops.
                 InterfaceStatisticsOption::IsbOsDrop(0),
+                InterfaceStatisticsOption::IsbIfDrop(2),
             ],
         };
         writer.write_block(&isb.into_block()).expect("write ISB");
@@ -426,11 +427,11 @@ fn pcap_file_writes_nanosecond_pcapng_multi_interface_roundtrip() {
                 assert!(isb
                     .options
                     .iter()
-                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbIfDrop(0))));
+                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbOsDrop(0))));
                 assert!(isb
                     .options
                     .iter()
-                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbOsDrop(0))));
+                    .any(|o| matches!(o, InterfaceStatisticsOption::IsbIfDrop(2))));
                 saw_isb = true;
             }
             _ => {}
