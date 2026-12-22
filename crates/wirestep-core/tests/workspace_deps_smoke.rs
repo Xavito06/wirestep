@@ -230,6 +230,12 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
             "workspace root must not define {forbidden_root} so wirestep-gui can use std::time::Instant"
         );
     }
+
+    let core_lib_rs = include_str!("../src/lib.rs");
+    assert!(
+        core_lib_rs.contains("#![deny(clippy::float_arithmetic)]"),
+        "wirestep-core/src/lib.rs must enable #![deny(clippy::float_arithmetic)]"
+    );
 }
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
