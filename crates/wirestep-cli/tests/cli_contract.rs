@@ -132,7 +132,7 @@ fn bench_rejects_zero_repeats() {
 
 #[test]
 fn cli_rejects_seed_above_i64_max() {
-    let too_large = (i64::MAX as u64 + 1).to_string();
+    let too_large = (i64::MAX.cast_unsigned() + 1).to_string();
     for subcmd in ["run", "bench"] {
         let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
             .args([subcmd, "scenario.toml", "--seed", &too_large])

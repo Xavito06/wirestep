@@ -11,12 +11,12 @@ use egui_plot::{Line, Plot, PlotPoints};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/brand/wirestep-mark-dark-256.png");
 
-pub fn load_app_icon() -> Result<egui::IconData, String> {
+fn load_app_icon() -> Result<egui::IconData, String> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG)
         .map_err(|err| format!("failed to decode embedded dark PNG icon: {err}"))
 }
 
-pub fn configure_dark_theme(ctx: &egui::Context) {
+fn configure_dark_theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
     ctx.send_viewport_cmd_to(
         egui::ViewportId::ROOT,
@@ -24,35 +24,35 @@ pub fn configure_dark_theme(ctx: &egui::Context) {
     );
 }
 
-#[derive(Default)]
-pub struct WireStepApp {
+#[derive(Debug, Default)]
+struct WireStepApp {
     queue_samples: Vec<[f64; 2]>,
     selected_scenario: Option<PathBuf>,
     pending_scenario_dialog: Option<Receiver<Option<PathBuf>>>,
 }
 
 impl WireStepApp {
-    pub fn window_title(&self) -> String {
+    fn window_title(&self) -> String {
         format!("wirestep v{}", wirestep_core::CORE_VERSION)
     }
 
-    pub fn queue_points(&self) -> &[[f64; 2]] {
+    fn queue_points(&self) -> &[[f64; 2]] {
         &self.queue_samples
     }
 
-    pub fn selected_scenario(&self) -> Option<&Path> {
+    fn selected_scenario(&self) -> Option<&Path> {
         self.selected_scenario.as_deref()
     }
 
-    pub fn is_scenario_dialog_open(&self) -> bool {
+    fn is_scenario_dialog_open(&self) -> bool {
         self.pending_scenario_dialog.is_some()
     }
 
-    pub fn attach_scenario_dialog_receiver(&mut self, rx: Receiver<Option<PathBuf>>) {
+    fn attach_scenario_dialog_receiver(&mut self, rx: Receiver<Option<PathBuf>>) {
         self.pending_scenario_dialog = Some(rx);
     }
 
-    pub fn poll_scenario_dialog(&mut self) {
+    fn poll_scenario_dialog(&mut self) {
         let Some(rx) = &self.pending_scenario_dialog else {
             return;
         };
@@ -68,25 +68,25 @@ impl WireStepApp {
         }
     }
 
-    pub fn spawn_scenario_dialog(&mut self, ctx: &egui::Context) {
+    fn spawn_scenario_dialog(&mut self, ctx: &egui::Context) {
         if self.is_scenario_dialog_open() {
             return;
         }
         let (tx, rx) = mpsc::channel();
         let repaint_ctx = ctx.clone();
-        let spawn_result = thread::Builder::new()
+        match thread::Builder::new()
             .name("wirestep-file-dialog".into())
             .spawn(move || {
                 let picked = scenario_open_dialog().pick_file();
                 let _ = tx.send(picked);
                 repaint_ctx.request_repaint();
-            });
-        if spawn_result.is_ok() {
-            self.attach_scenario_dialog_receiver(rx);
+            }) {
+            Ok(_) => self.attach_scenario_dialog_receiver(rx),
+            Err(err) => eprintln!("wirestep-gui: failed to spawn file dialog thread: {err}"),
         }
     }
 
-    pub fn render_shell(&mut self, ctx: &egui::Context) {
+    fn render_shell(&mut self, ctx: &egui::Context) {
         let frame_start = Instant::now();
         self.poll_scenario_dialog();
 
@@ -109,7 +109,7 @@ impl WireStepApp {
                 self.spawn_scenario_dialog(ctx);
             }
 
-            if let Some(path) = &self.selected_scenario {
+            if let Some(path) = self.selected_scenario() {
                 ui.label(format!("Selected: {}", path.display()));
             }
 
@@ -131,11 +131,11 @@ impl WireStepApp {
     }
 }
 
-pub fn scenario_open_dialog() -> rfd::FileDialog {
+fn scenario_open_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("TOML Scenario", &["toml"])
 }
 
-pub fn frame_elapsed_ms(start: Instant) -> f64 {
+fn frame_elapsed_ms(start: Instant) -> f64 {
     start.elapsed().as_secs_f64() * 1_000.0
 }
 

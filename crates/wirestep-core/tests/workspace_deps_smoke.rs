@@ -138,7 +138,10 @@ fn workspace_disables_os_entropy_features_in_rand_crates() {
         }
     }
 
-    #[allow(clippy::disallowed_methods)]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "integration test resolves the active cargo binary via the CARGO env var"
+    )]
     let cargo_bin = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let tree_out = std::process::Command::new(cargo_bin)
         .current_dir(&root_dir)
