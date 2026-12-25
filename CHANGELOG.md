@@ -15,12 +15,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [0.1.3] - 2026-12-25
+
+Pre-Phase 2 hardening and tooling readiness: 15-rule determinism lints + `float_arithmetic` denial, centralized `[workspace.lints]` with `missing_docs` / stdio guards in `wirestep-core`, Dependabot + `cargo-deny` supply-chain policy, TOML-safe CLI seed bounds, rustdoc CI gate, Ubuntu preflight updates, and R1–R5 specification alignment.
+
 ### Added
-* **Expanded `wirestep-core` determinism guardrails (`crates/wirestep-core/src/lib.rs`, `crates/wirestep-core/clippy.toml`, `crates/wirestep-core/tests/workspace_deps_smoke.rs`):** enabled crate-root `#![deny(clippy::float_arithmetic)]` in `wirestep-core`, extended disallowed methods from 12 to 15 paths (`rand::Rng::gen_bool`, `rand::Rng::gen_range`, and `std::env::var`), added `src/ids.rs` to the `ipnet` import-confinement check, and updated the `.pcapng` smoke test to verify explicit `Endianness::Little`, `fid`/`parent`/`dg` comments, and `IsbIfDrop(0)` + `IsbOsDrop(0)`.
+* **Expanded `wirestep-core` determinism guardrails (`crates/wirestep-core/src/lib.rs`, `crates/wirestep-core/clippy.toml`, `crates/wirestep-core/tests/workspace_deps_smoke.rs`):** enabled crate-root `#![deny(clippy::float_arithmetic)]` and `#![warn(missing_docs, clippy::print_stdout, clippy::print_stderr)]` in `wirestep-core`, extended disallowed methods from 12 to 15 paths (`rand::Rng::gen_bool`, `rand::Rng::gen_range`, and `std::env::var`), added `src/ids.rs` to the `ipnet` import-confinement check, and updated the `.pcapng` smoke test to verify explicit `Endianness::Little`, `fid`/`parent`/`dg` comments, and `IsbIfDrop(0)` + `IsbOsDrop(0)`.
+* **Centralized `[workspace.lints]` (`Cargo.toml`, `crates/wirestep-{core,cli,gui}/Cargo.toml`):** consolidated `unsafe_code = "forbid"` and `clippy::{dbg_macro, todo, unimplemented} = "warn"` at workspace root with `[lints] workspace = true` in all three crates (verified by `workspace_deps_smoke.rs`).
 * **Rustdoc CI gate (`.github/workflows/ci.yml`):** added `RUSTDOCFLAGS="-D warnings" cargo doc -p wirestep-core --no-deps --locked` on Linux CI.
+* **Supply-chain & dependency hygiene (`.github/dependabot.yml`, `deny.toml`):** added grouped weekly Dependabot updates for `cargo` and `github-actions`, plus a `cargo-deny` policy aligned with `MIT OR Apache-2.0` and the workspace's transitive licenses.
 
 ### Changed
-* **TOML-safe CLI seed range (`crates/wirestep-cli/src/main.rs`, `crates/wirestep-cli/tests/cli_contract.rs`):** bounded `--seed` in `run` and `bench` to `0..=i64::MAX` so CLI overrides stay representable in TOML integer fields, with integration test coverage.
+* **TOML-safe CLI seed range (`crates/wirestep-cli/src/main.rs`, `crates/wirestep-cli/tests/cli_contract.rs`):** bounded `--seed` in `run` and `bench` to `0..=i64::MAX` (using `i64::MAX.cast_unsigned()`) so CLI overrides stay representable in TOML integer fields, with integration test coverage.
+* **Idiomatic Rust polish across crates (`crates/wirestep-{core,cli,gui}/src/*`, `crates/wirestep-core/tests/workspace_deps_smoke.rs`):** documented `wirestep_core::CORE_VERSION`, replaced `#[allow]` with `#[expect(..., reason = "...")]` in integration tests, narrowed internal `wirestep-gui` helpers to private visibility with `#[derive(Debug)]` on `WireStepApp`, and surfaced file-dialog thread spawn errors to `stderr`.
 * **Ubuntu preflight & Linux CI dependencies (`validation/check_ubuntu_vm.sh`, `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`):** added `traceroute`, `ping`, and Linux `bridge` (`br0`) verification to the Ubuntu VM preflight, removed unused `libgtk-3-dev`/`libssl-dev` (`gtk+-3.0`/`openssl`) build requirements, and hardened the single-`egui` CI check.
 * **Pre-Phase 2 architecture & specification alignment (`ARCHITECTURE.md`, `CONTRIBUTING.md`, `README.md`, `docs/sota_comparison.md`):** integrated R1–R5 audit contracts ahead of Phase 2 (`EventClass` ordering with `ApplyCommand` as merge-only priority, horizon-clamped `run_until`, `inject -> Result<(), EngineError>` truncating at `cmd_cursor`, `ChaCha8Rng::set_stream` per `(link_id, dir)` with integer `loss_ppm`, `src/ids.rs` + `PortRef`, `FrameId`/`DatagramId`, `TraceEvent::{FrameEnqueued, FrameConsumed, ArpParked, NodeDrop, QueueLenChanged, DatagramDelivered { frame_id, .. }, PingTimeout}` with strict 1-terminal-event `on_frame` contract, `DropReason::NoEgress`, idempotent `CutLink`/`RestoreLink`, Linux-aligned `Router` `LPM+iface_up -> TTL` order + non-local L2 broadcast drop + silent ARP flush on link down, RFC 826 merge-flag + drop-oldest ARP queue, implicit `Host` UDP sink, inclusive `>=` `Switch` aging with anti-duplicate `sweep_scheduled_at`, strict `scenario.rs` bounds, `Play` + seek `run_until_budget` time-slicing and lazy `QueueHistoryBuffer`).
 
@@ -95,7 +104,8 @@ High-level upcoming milestones (see [README.md#project-status](README.md#project
 * **Phase 4 (`0.4.0`):** Native `wirestep-gui` interactive topology canvas, logarithmic playback speed scale, `CommandLog` rewind scrubber, packet/table inspectors, and circuit-breaker status UI.
 * **Phase 5 (`1.0.0`):** Cross-validation against analytical D/D/1/K queueing models and Linux `ip netns`/`tc`/`netem`, script-generated validation plots, and the stable `1.0.0` MVP release.
 
-[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/Xavito06/wirestep/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/Xavito06/wirestep/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/Xavito06/wirestep/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/Xavito06/wirestep/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Xavito06/wirestep/releases/tag/v0.1.0
