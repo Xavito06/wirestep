@@ -17,3 +17,6 @@ thiserror.workspace = true
 
 [dev-dependencies]
 etherparse.workspace = true
+
+[lints]
+workspace = true

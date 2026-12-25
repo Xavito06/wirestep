@@ -1,5 +1,4 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
 //! Native desktop GUI frontend (`eframe`/`egui` 0.29) for the `wirestep` network simulator.
 
 use std::path::{Path, PathBuf};

@@ -1,4 +1,3 @@
-#![forbid(unsafe_code)]
 //! Headless CLI frontend for the `wirestep` discrete-event network simulator.
 
 use std::num::NonZeroUsize;

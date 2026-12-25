@@ -239,6 +239,42 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
         core_lib_rs.contains("#![deny(clippy::float_arithmetic)]"),
         "wirestep-core/src/lib.rs must enable #![deny(clippy::float_arithmetic)]"
     );
+    assert!(
+        core_lib_rs.contains("missing_docs")
+            && core_lib_rs.contains("clippy::print_stdout")
+            && core_lib_rs.contains("clippy::print_stderr"),
+        "wirestep-core/src/lib.rs must warn on missing_docs, print_stdout, and print_stderr"
+    );
+
+    let root_manifest =
+        fs::read_to_string(root_dir.join("Cargo.toml")).expect("read workspace Cargo.toml");
+    let root_doc: toml::Value = toml::from_str(&root_manifest).expect("valid workspace Cargo.toml");
+    assert_eq!(
+        root_doc["workspace"]["lints"]["rust"]["unsafe_code"].as_str(),
+        Some("forbid"),
+        "[workspace.lints.rust] must set unsafe_code = \"forbid\""
+    );
+    for (name, manifest) in [
+        ("wirestep-core", include_str!("../Cargo.toml")),
+        (
+            "wirestep-cli",
+            include_str!("../../wirestep-cli/Cargo.toml"),
+        ),
+        (
+            "wirestep-gui",
+            include_str!("../../wirestep-gui/Cargo.toml"),
+        ),
+    ] {
+        let crate_doc: toml::Value = toml::from_str(manifest).expect("valid crate Cargo.toml");
+        assert_eq!(
+            crate_doc
+                .get("lints")
+                .and_then(|l| l.get("workspace"))
+                .and_then(toml::Value::as_bool),
+            Some(true),
+            "{name}/Cargo.toml must inherit [lints] workspace = true"
+        );
+    }
 }
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -30,3 +30,11 @@ eframe = "0.29"
 egui = "0.29"
 egui_plot = "0.29"
 rfd = "0.15"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
