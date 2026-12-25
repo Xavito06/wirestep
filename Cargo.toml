@@ -26,7 +26,7 @@ etherparse = "0.17"
 clap = { version = "4.5", features = ["derive"] }
 
 # GUI dependencies (wirestep-gui only, minor version locked)
-eframe = "0.29"
+eframe = "0.38"
 egui = "0.29"
 egui_plot = "0.29"
 rfd = "0.15"
