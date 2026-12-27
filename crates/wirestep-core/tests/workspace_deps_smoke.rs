@@ -289,57 +289,180 @@ fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn find_forbidden_format_import(source: &str) -> Option<&'static str> {
-    const FORBIDDEN: [&str; 6] = [
-        "use toml",
-        "toml::",
-        "use pcap_file",
-        "pcap_file::",
-        "use csv",
-        "csv::",
-    ];
-    for line in source.lines() {
-        let code = line.split("//").next().unwrap_or("").trim();
-        for token in FORBIDDEN {
-            if code.contains(token) {
-                return Some(token);
+fn is_ident_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+fn strip_rust_comments_and_strings(source: &str) -> String {
+    let bytes = source.as_bytes();
+    let mut out = String::with_capacity(source.len());
+    let mut i = 0;
+    let mut block_depth: usize = 0;
+    let mut in_string = false;
+
+    while i < bytes.len() {
+        if block_depth > 0 {
+            if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+                block_depth += 1;
+                i += 2;
+            } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                block_depth -= 1;
+                out.push(' ');
+                i += 2;
+            } else {
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
             }
+            continue;
+        }
+
+        if in_string {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                i += 2;
+                continue;
+            }
+            if bytes[i] == b'"' {
+                in_string = false;
+                out.push(' ');
+            } else if bytes[i] == b'\n' {
+                out.push('\n');
+            }
+            i += 1;
+            continue;
+        }
+
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'/' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            block_depth = 1;
+            i += 2;
+            continue;
+        }
+        if i + 2 < bytes.len() && bytes[i] == b'\'' && bytes[i + 1] == b'"' && bytes[i + 2] == b'\''
+        {
+            out.push(' ');
+            i += 3;
+            continue;
+        }
+        if i + 3 < bytes.len()
+            && bytes[i] == b'\''
+            && bytes[i + 1] == b'\\'
+            && bytes[i + 2] == b'"'
+            && bytes[i + 3] == b'\''
+        {
+            out.push(' ');
+            i += 4;
+            continue;
+        }
+        if bytes[i] == b'"' {
+            in_string = true;
+            out.push(' ');
+            i += 1;
+            continue;
+        }
+
+        if bytes[i].is_ascii() {
+            out.push(char::from(bytes[i]));
+        } else {
+            out.push(' ');
+        }
+        i += 1;
+    }
+
+    out
+}
+
+fn contains_token_at_ident_boundary(
+    code: &str,
+    token: &str,
+    require_trailing_boundary: bool,
+) -> bool {
+    let bytes = code.as_bytes();
+    let mut offset = 0;
+    while let Some(pos) = code[offset..].find(token) {
+        let start = offset + pos;
+        let end = start + token.len();
+        let leading_ok = start == 0 || !is_ident_byte(bytes[start - 1]);
+        let trailing_ok =
+            !require_trailing_boundary || end == bytes.len() || !is_ident_byte(bytes[end]);
+        if leading_ok && trailing_ok {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
+}
+
+fn find_forbidden_crate_ref(source: &str, crates: &[&'static str]) -> Option<&'static str> {
+    let code = strip_rust_comments_and_strings(source);
+    for &crate_name in crates {
+        let use_pat = format!("use {crate_name}");
+        let path_pat = format!("{crate_name}::");
+        if contains_token_at_ident_boundary(&code, &use_pat, true)
+            || contains_token_at_ident_boundary(&code, &path_pat, false)
+        {
+            return Some(crate_name);
         }
     }
     None
 }
 
+fn find_forbidden_format_import(source: &str) -> Option<&'static str> {
+    find_forbidden_crate_ref(source, &["toml", "pcap_file", "csv"])
+}
+
 fn find_forbidden_ipnet_import(source: &str) -> Option<&'static str> {
-    const FORBIDDEN: [&str; 2] = ["use ipnet", "ipnet::"];
-    for line in source.lines() {
-        let code = line.split("//").next().unwrap_or("").trim();
-        for token in FORBIDDEN {
-            if code.contains(token) {
-                return Some(token);
-            }
-        }
-    }
-    None
+    find_forbidden_crate_ref(source, &["ipnet"])
 }
 
 #[test]
 fn non_boundary_core_modules_never_import_format_io_crates() {
     assert_eq!(
         find_forbidden_format_import("use toml::Value;\n"),
-        Some("use toml")
+        Some("toml")
+    );
+    assert_eq!(
+        find_forbidden_format_import("let _ = ::csv::Writer::from_writer(vec![]);\n"),
+        Some("csv")
+    );
+    assert_eq!(
+        find_forbidden_format_import(
+            "let url = \"https://example.com\"; let _ = toml::from_str::<()>(url);\n"
+        ),
+        Some("toml")
     );
     assert_eq!(
         find_forbidden_format_import("// toml::Value mentioned in a comment\npub struct Node;\n"),
         None
     );
     assert_eq!(
+        find_forbidden_format_import("/* toml::Value in block comment */\npub struct Node;\n"),
+        None
+    );
+    assert_eq!(
+        find_forbidden_format_import(
+            "use toml_helper::Foo;\nlet _ = export_csv::write();\nlet _ = my_toml::parse();\n"
+        ),
+        None
+    );
+    assert_eq!(
         find_forbidden_ipnet_import("use ipnet::Ipv4Net;\n"),
-        Some("use ipnet")
+        Some("ipnet")
     );
     assert_eq!(
         find_forbidden_ipnet_import(
             "// ipnet::Ipv4Net mentioned in a comment\npub struct Event;\n"
         ),
+        None
+    );
+    assert_eq!(
+        find_forbidden_ipnet_import("/* ipnet::Ipv4Net */\nlet _ = custom_ipnet::mask();\n"),
         None
     );
 
