@@ -33,7 +33,7 @@ enum Commands {
         #[arg(long)]
         pcap_out: Option<PathBuf>,
         /// Optional `node:iface` filter for `.pcapng` capture (requires `--pcap-out`).
-        #[arg(long, requires = "pcap_out")]
+        #[arg(long, requires = "pcap_out", value_name = "NODE:IFACE", value_parser = parse_pcap_iface)]
         pcap_iface: Option<String>,
         /// Directory where CSV metrics (`packets.csv`, `queue_series.csv`, `summary.csv`) will be written.
         #[arg(long)]
@@ -53,6 +53,25 @@ enum Commands {
         #[arg(long, default_value_t = NonZeroUsize::MIN)]
         repeats: NonZeroUsize,
     },
+}
+
+fn parse_pcap_iface(raw: &str) -> Result<String, String> {
+    let Some((node, iface)) = raw.split_once(':') else {
+        return Err(format!(
+            "expected `<node>:<iface>` (for example `host_a:eth0`), got `{raw}`"
+        ));
+    };
+    if node.is_empty()
+        || iface.is_empty()
+        || iface.contains(':')
+        || node.chars().any(char::is_whitespace)
+        || iface.chars().any(char::is_whitespace)
+    {
+        return Err(format!(
+            "expected `<node>:<iface>` with non-empty, whitespace-free components, got `{raw}`"
+        ));
+    }
+    Ok(raw.to_owned())
 }
 
 fn main() -> ExitCode {

@@ -8,8 +8,18 @@ fn help_lists_run_and_bench_subcommands() {
         .expect("run wirestep-cli --help");
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("run"));
-    assert!(stdout.contains("bench"));
+    let commands_section = stdout
+        .split_once("Commands:")
+        .map(|(_, rest)| rest)
+        .unwrap_or_else(|| panic!("expected `Commands:` section in --help output, got:\n{stdout}"));
+    for subcmd in ["run", "bench"] {
+        assert!(
+            commands_section
+                .lines()
+                .any(|line| line.split_whitespace().next() == Some(subcmd)),
+            "expected `{subcmd}` subcommand under Commands:, got:\n{stdout}"
+        );
+    }
 }
 
 #[test]
@@ -36,6 +46,39 @@ fn run_rejects_pcap_iface_without_pcap_out() {
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--pcap-out"));
+}
+
+#[test]
+fn run_rejects_malformed_pcap_iface() {
+    for invalid in [
+        "host_a",
+        ":eth0",
+        "host_a:",
+        ":",
+        "host_a:eth0:0",
+        "host a:eth0",
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
+            .args([
+                "run",
+                "scenario.toml",
+                "--pcap-out",
+                "capture.pcapng",
+                "--pcap-iface",
+                invalid,
+            ])
+            .output()
+            .expect("run wirestep-cli with malformed pcap-iface");
+        assert!(
+            !out.status.success(),
+            "run must reject malformed --pcap-iface `{invalid}`"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("--pcap-iface"),
+            "expected --pcap-iface error for `{invalid}`, got:\n{stderr}"
+        );
+    }
 }
 
 #[test]
