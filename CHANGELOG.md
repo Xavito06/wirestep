@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+* **CI supply-chain enforcement & Dependabot guards (`.github/workflows/ci.yml`, `.github/dependabot.yml`, `deny.toml`, `Cargo.toml`, `crates/*/Cargo.toml`):** wired `EmbarkStudios/cargo-deny-action@v2` (`--all-features --locked check`) into CI, set workspace-wide `publish = false` with `allow-wildcard-paths = true` in `deny.toml`, configured Dependabot `ignore` rules to prevent minor/major bumps on minor-locked `egui`/`eframe`/`egui_plot`/`rfd` and `rand`/`rand_chacha`, switched Cargo workspace to `resolver = "3"`, added `[profile.release]` (`overflow-checks = true`, `lto = "thin"`, `strip = "symbols"`), and ignored `/dist` in `.gitignore`.
+* **Release runner pinning & Ubuntu preflight hardening (`.github/workflows/release.yml`, `validation/check_ubuntu_vm.sh`):** pinned Linux release builds to `ubuntu-24.04` (avoiding `ubuntu-22.04` retirement and floating `ubuntu-latest` drift) and extended `check_ubuntu_vm.sh` to report OS/kernel, warn on pre-24.04 Ubuntu for prebuilt binaries, verify `cc`, and validate `cargo`/`rustc >= 1.89.0` while resolving `$SUDO_USER`'s `~/.cargo/bin`.
+* **CLI validation & core import-boundary test hardening (`crates/wirestep-cli/src/main.rs`, `crates/wirestep-cli/tests/cli_contract.rs`, `crates/wirestep-core/tests/workspace_deps_smoke.rs`):** validated `--pcap-iface` against `<node>:<iface>` in `clap`, tightened `--help` subcommand assertions to inspect the `Commands:` table, and upgraded the core import-confinement scanner to strip comments/string literals and enforce identifier boundaries.
+
 ---
 
 ## [0.1.3] - 2026-12-25

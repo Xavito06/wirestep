@@ -51,6 +51,8 @@ for f in validation/*.sh; do
 done
 ```
 
+CI also enforces [`deny.toml`](deny.toml) via `cargo deny --all-features --locked check` (licenses, advisories, bans, and sources). When adding or updating dependencies, run `cargo deny --all-features --locked check` locally if `cargo-deny` is installed.
+
 ---
 
 ## 3. Strict Determinism Policy (`wirestep-core`)

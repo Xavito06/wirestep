@@ -45,7 +45,7 @@ For the full 8-tool comparative matrix, 12-criterion binary rubric and positioni
 
 ## Workspace Overview
 
-`wirestep` is structured as a 3-crate Cargo workspace (`resolver = "2"`, `edition = "2021"`) enforcing `unsafe_code = "forbid"` centrally via `[workspace.lints]` (inherited by all three crates):
+`wirestep` is structured as a 3-crate Cargo workspace (`resolver = "3"`, `edition = "2021"`, `publish = false`) enforcing `unsafe_code = "forbid"` centrally via `[workspace.lints]` (inherited by all three crates):
 
 | Crate | Kind | Current State (`v0.1.3`) | Target Responsibility (`v0.2.0`–`v0.4.0`) |
 | :--- | :--- | :--- | :--- |
@@ -113,7 +113,7 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump 
 sudo ./validation/check_ubuntu_vm.sh
 ```
 
-The script checks for `ip`, `tc`, `ethtool`, `tcpdump` (verifying `--time-stamp-precision=nano` support), `tshark`, `nproc >= 2`, `taskset`/`chrt`, `python3`, the Python `matplotlib` module, and `pkg-config` plus `xkbcommon`/XCB headers (exiting `1` if missing so the validation VM can also run full `--workspace` builds/tests). Root privileges (`sudo`) are required to create a temporary `ip netns` namespace, disable `tx`/`rx`/`tso`/`gso`/`gro` offloads on `veth` endpoints via `ethtool`, attach `tc htb+pfifo` (rate-limited finite packet-FIFO) and `netem` (delay emulation) qdiscs, verify `tc -s -j` JSON stats, and delete the temporary namespace on exit.
+The script logs the detected OS/kernel (recommending Ubuntu 24.04 LTS to match the `ubuntu-24.04` GitHub Release binaries) and checks for `ip`, `tc`, `ethtool`, `traceroute`, `ping`, `cc`, `cargo`/`rustc >= 1.89.0` (resolving `$SUDO_USER`'s `~/.cargo/bin` under `sudo`), `tcpdump` (verifying `--time-stamp-precision=nano` support), `tshark`, `nproc >= 2`, `taskset`/`chrt`, `python3`, the Python `matplotlib` module, and `pkg-config` plus `xkbcommon`/XCB headers (exiting `1` if missing so the validation VM can also run full `--workspace` builds/tests). Root privileges (`sudo`) are required to create a temporary `ip netns` namespace, disable `tx`/`rx`/`tso`/`gso`/`gro` offloads on `veth` endpoints via `ethtool`, attach `tc htb+pfifo` (rate-limited finite packet-FIFO) and `netem` (delay emulation) qdiscs, verify `tc -s -j` JSON stats, and delete the temporary namespace on exit.
 
 ---
 
