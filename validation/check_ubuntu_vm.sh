@@ -2,11 +2,26 @@
 set -euo pipefail
 
 # Preflight verification script for the Ubuntu validation VM (wirestep Phase 1 / Phase 5).
-# Verifies Linux networking/emulation prerequisites (ip netns, ethtool offload neutralization,
-# tc htb+pfifo separated from netem, tc JSON stats), packet capture/dissection tools, matplotlib,
-# and wirestep-gui build libraries.
+# Verifies OS/kernel version, Rust toolchain (>= MSRV 1.89.0) + C linker, Linux networking/emulation
+# prerequisites (ip netns, ethtool offload neutralization, tc htb+pfifo separated from netem,
+# tc JSON stats), packet capture/dissection tools, matplotlib, and wirestep-gui build libraries.
 
-REQUIRED_BINS=(ip tc ethtool tcpdump tshark traceroute ping python3 pkg-config nproc taskset chrt)
+MSRV="1.89.0"
+
+if [[ -r /etc/os-release ]]; then
+  # shellcheck source=/dev/null
+  . /etc/os-release
+  echo "[OK] Detected OS: ${PRETTY_NAME:-unknown} (kernel $(uname -r))"
+  if [[ "${ID:-}" == "ubuntu" && -n "${VERSION_ID:-}" ]]; then
+    if ! printf '24.04\n%s\n' "$VERSION_ID" | sort -V -C; then
+      echo "[WARN] Ubuntu ${VERSION_ID} detected; prebuilt GitHub Release binaries target Ubuntu 24.04 (glibc 2.39). Build from source or use Ubuntu 24.04 LTS." >&2
+    fi
+  fi
+else
+  echo "[WARN] /etc/os-release not readable (kernel $(uname -r))" >&2
+fi
+
+REQUIRED_BINS=(ip tc ethtool tcpdump tshark traceroute ping python3 pkg-config cc nproc taskset chrt)
 missing_bins=()
 for bin in "${REQUIRED_BINS[@]}"; do
   if ! command -v "$bin" >/dev/null 2>&1; then
@@ -16,10 +31,54 @@ done
 
 if (( ${#missing_bins[@]} > 0 )); then
   echo "[FAIL] Missing required CLI tools: ${missing_bins[*]}" >&2
-  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y iproute2 ethtool tcpdump tshark traceroute iputils-ping python3 python3-matplotlib pkg-config" >&2
+  echo "       Install on Ubuntu with: sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential iproute2 ethtool tcpdump tshark traceroute iputils-ping python3 python3-matplotlib pkg-config (taskset/chrt come from util-linux; nproc from coreutils)" >&2
   exit 1
 fi
 echo "[OK] Required CLI tools present: ${REQUIRED_BINS[*]}"
+
+# Resolve cargo/rustc even when invoked via `sudo` (Ubuntu secure_path drops ~/.cargo/bin).
+cargo_bin="$(command -v cargo || true)"
+rustc_bin="$(command -v rustc || true)"
+rustup_home="${RUSTUP_HOME:-}"
+cargo_home="${CARGO_HOME:-}"
+
+if [[ ( -z "$cargo_bin" || -z "$rustc_bin" ) && -n "${SUDO_USER:-}" ]]; then
+  sudo_home="$(getent passwd "$SUDO_USER" | cut -d: -f6 || true)"
+  if [[ -n "$sudo_home" ]]; then
+    if [[ -z "$cargo_bin" && -x "${sudo_home}/.cargo/bin/cargo" ]]; then
+      cargo_bin="${sudo_home}/.cargo/bin/cargo"
+    fi
+    if [[ -z "$rustc_bin" && -x "${sudo_home}/.cargo/bin/rustc" ]]; then
+      rustc_bin="${sudo_home}/.cargo/bin/rustc"
+    fi
+    if [[ -z "$rustup_home" && -d "${sudo_home}/.rustup" ]]; then
+      rustup_home="${sudo_home}/.rustup"
+    fi
+    if [[ -z "$cargo_home" && -d "${sudo_home}/.cargo" ]]; then
+      cargo_home="${sudo_home}/.cargo"
+    fi
+  fi
+fi
+
+if [[ -z "$cargo_bin" || -z "$rustc_bin" ]]; then
+  echo "[FAIL] cargo/rustc not found in PATH or invoking user's ~/.cargo/bin (install Rust >= ${MSRV} via https://rustup.rs)." >&2
+  exit 1
+fi
+
+if ! rustc_version_out="$(
+  RUSTUP_HOME="${rustup_home:-${HOME}/.rustup}" \
+  CARGO_HOME="${cargo_home:-${HOME}/.cargo}" \
+  "$rustc_bin" --version 2>&1
+)"; then
+  echo "[FAIL] Failed to query rustc version via '${rustc_bin}': ${rustc_version_out}" >&2
+  exit 1
+fi
+rustc_ver="$(awk '{print $2}' <<< "$rustc_version_out" | cut -d- -f1)"
+if [[ -z "$rustc_ver" ]] || ! printf '%s\n%s\n' "$MSRV" "$rustc_ver" | sort -V -C; then
+  echo "[FAIL] rustc ${rustc_ver:-unknown} < MSRV ${MSRV} (got: ${rustc_version_out})." >&2
+  exit 1
+fi
+echo "[OK] Rust toolchain present (${rustc_version_out}, >= MSRV ${MSRV})"
 
 cpu_count="$(nproc)"
 if (( cpu_count < 2 )); then
