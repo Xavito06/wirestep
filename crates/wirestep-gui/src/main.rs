@@ -9,6 +9,7 @@ use std::time::Instant;
 use egui_plot::{Line, Plot, PlotPoints};
 
 const APP_ICON_PNG: &[u8] = include_bytes!("../../../assets/brand/wirestep-mark-dark-256.png");
+const WINDOW_TITLE: &str = concat!("wirestep v", env!("CARGO_PKG_VERSION"));
 
 fn load_app_icon() -> Result<egui::IconData, String> {
     eframe::icon_data::from_png_bytes(APP_ICON_PNG)
@@ -28,13 +29,10 @@ struct WireStepApp {
     queue_samples: Vec<[f64; 2]>,
     selected_scenario: Option<PathBuf>,
     pending_scenario_dialog: Option<Receiver<Option<PathBuf>>>,
+    last_error: Option<String>,
 }
 
 impl WireStepApp {
-    fn window_title(&self) -> String {
-        format!("wirestep v{}", wirestep_core::CORE_VERSION)
-    }
-
     fn queue_points(&self) -> &[[f64; 2]] {
         &self.queue_samples
     }
@@ -58,6 +56,7 @@ impl WireStepApp {
         match rx.try_recv() {
             Ok(Some(path)) => {
                 self.selected_scenario = Some(path);
+                self.last_error = None;
                 self.pending_scenario_dialog = None;
             }
             Ok(None) | Err(TryRecvError::Disconnected) => {
@@ -71,17 +70,21 @@ impl WireStepApp {
         if self.is_scenario_dialog_open() {
             return;
         }
+        self.last_error = None;
         let (tx, rx) = mpsc::channel();
         let repaint_ctx = ctx.clone();
         match thread::Builder::new()
             .name("wirestep-file-dialog".into())
             .spawn(move || {
                 let picked = scenario_open_dialog().pick_file();
+                // Receiver is dropped if the app closes while the file dialog is open.
                 let _ = tx.send(picked);
                 repaint_ctx.request_repaint();
             }) {
             Ok(_) => self.attach_scenario_dialog_receiver(rx),
-            Err(err) => eprintln!("wirestep-gui: failed to spawn file dialog thread: {err}"),
+            Err(err) => {
+                self.last_error = Some(format!("Failed to open file dialog: {err}"));
+            }
         }
     }
 
@@ -90,7 +93,7 @@ impl WireStepApp {
         self.poll_scenario_dialog();
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading(self.window_title());
+            ui.heading(WINDOW_TITLE);
             ui.label("Phase 1 GUI shell — simulation canvas and inspector land in Phase 4.");
 
             let button_label = if self.is_scenario_dialog_open() {
@@ -110,6 +113,9 @@ impl WireStepApp {
 
             if let Some(path) = self.selected_scenario() {
                 ui.label(format!("Selected: {}", path.display()));
+            }
+            if let Some(err) = &self.last_error {
+                ui.colored_label(egui::Color32::LIGHT_RED, err);
             }
 
             self.render_queue_plot(ui);
@@ -168,21 +174,32 @@ mod tests {
     fn app_default_carries_core_version_and_empty_queue_series() {
         let app = WireStepApp::default();
         assert_eq!(
-            app.window_title(),
+            WINDOW_TITLE,
             format!("wirestep v{}", wirestep_core::CORE_VERSION)
         );
         assert!(app.queue_points().is_empty());
+        assert!(app.last_error.is_none());
     }
 
     #[test]
-    fn scenario_dialog_builder_accepts_toml_filter() {
-        let _dialog = scenario_open_dialog();
-    }
+    fn disconnected_scenario_dialog_clears_open_state_and_preserves_selection() {
+        let mut app = WireStepApp::default();
+        let (tx1, rx1) = std::sync::mpsc::channel();
+        app.attach_scenario_dialog_receiver(rx1);
+        tx1.send(Some(PathBuf::from("scenarios/e1_lan_routers.toml")))
+            .expect("send initial path");
+        app.poll_scenario_dialog();
 
-    #[test]
-    fn frame_budget_timer_uses_std_instant_cleanly() {
-        let start = std::time::Instant::now();
-        assert!(frame_elapsed_ms(start) >= 0.0);
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        app.attach_scenario_dialog_receiver(rx2);
+        drop(tx2);
+        app.poll_scenario_dialog();
+
+        assert!(!app.is_scenario_dialog_open());
+        assert_eq!(
+            app.selected_scenario(),
+            Some(std::path::Path::new("scenarios/e1_lan_routers.toml"))
+        );
     }
 
     #[test]
