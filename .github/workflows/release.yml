@@ -152,10 +152,15 @@ jobs:
           TAG_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          prerelease_args=()
+          if [[ "${TAG_NAME}" == v0.* || "${TAG_NAME}" == *-* ]]; then
+            prerelease_args+=(--prerelease)
+          fi
           gh release create "${TAG_NAME}" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "wirestep ${TAG_NAME}" \
             --generate-notes \
+            "${prerelease_args[@]}" \
             dist/wirestep-*.tar.gz \
             dist/wirestep-*.zip \
             dist/SHA256SUMS.txt
