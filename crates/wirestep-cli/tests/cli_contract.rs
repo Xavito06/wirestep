@@ -1,11 +1,15 @@
-use std::process::Command;
+use std::process::{Command, Output};
+
+fn run_cli(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
+        .args(args)
+        .output()
+        .unwrap_or_else(|err| panic!("failed to run wirestep-cli with args {args:?}: {err}"))
+}
 
 #[test]
 fn help_lists_run_and_bench_subcommands() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .arg("--help")
-        .output()
-        .expect("run wirestep-cli --help");
+    let out = run_cli(&["--help"]);
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     let commands_section = stdout
@@ -24,10 +28,7 @@ fn help_lists_run_and_bench_subcommands() {
 
 #[test]
 fn version_matches_wirestep_core_version() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .arg("--version")
-        .output()
-        .expect("run wirestep-cli --version");
+    let out = run_cli(&["--version"]);
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -39,10 +40,7 @@ fn version_matches_wirestep_core_version() {
 
 #[test]
 fn run_rejects_pcap_iface_without_pcap_out() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args(["run", "scenario.toml", "--pcap-iface", "host_a:eth0"])
-        .output()
-        .expect("run wirestep-cli with pcap-iface without pcap-out");
+    let out = run_cli(&["run", "scenario.toml", "--pcap-iface", "host_a:eth0"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--pcap-out"));
@@ -58,17 +56,14 @@ fn run_rejects_malformed_pcap_iface() {
         "host_a:eth0:0",
         "host a:eth0",
     ] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-            .args([
-                "run",
-                "scenario.toml",
-                "--pcap-out",
-                "capture.pcapng",
-                "--pcap-iface",
-                invalid,
-            ])
-            .output()
-            .expect("run wirestep-cli with malformed pcap-iface");
+        let out = run_cli(&[
+            "run",
+            "scenario.toml",
+            "--pcap-out",
+            "capture.pcapng",
+            "--pcap-iface",
+            invalid,
+        ]);
         assert!(
             !out.status.success(),
             "run must reject malformed --pcap-iface `{invalid}`"
@@ -83,10 +78,7 @@ fn run_rejects_malformed_pcap_iface() {
 
 #[test]
 fn run_accepts_pcap_out_without_pcap_iface_for_all_interfaces() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args(["run", "scenario.toml", "--pcap-out", "capture.pcapng"])
-        .output()
-        .expect("run wirestep-cli with standalone pcap-out");
+    let out = run_cli(&["run", "scenario.toml", "--pcap-out", "capture.pcapng"]);
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -97,17 +89,14 @@ fn run_accepts_pcap_out_without_pcap_iface_for_all_interfaces() {
 
 #[test]
 fn run_accepts_commands_and_seed_flags() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args([
-            "run",
-            "scenario.toml",
-            "--commands",
-            "session.toml",
-            "--seed",
-            "7",
-        ])
-        .output()
-        .expect("run wirestep-cli run with commands and seed");
+    let out = run_cli(&[
+        "run",
+        "scenario.toml",
+        "--commands",
+        "session.toml",
+        "--seed",
+        "7",
+    ]);
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -118,19 +107,16 @@ fn run_accepts_commands_and_seed_flags() {
 
 #[test]
 fn run_accepts_paired_pcap_and_csv_flags() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args([
-            "run",
-            "scenario.toml",
-            "--pcap-out",
-            "capture.pcapng",
-            "--pcap-iface",
-            "host_a:eth0",
-            "--csv-dir",
-            "out_csv",
-        ])
-        .output()
-        .expect("run wirestep-cli run with paired pcap and csv flags");
+    let out = run_cli(&[
+        "run",
+        "scenario.toml",
+        "--pcap-out",
+        "capture.pcapng",
+        "--pcap-iface",
+        "host_a:eth0",
+        "--csv-dir",
+        "out_csv",
+    ]);
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -141,19 +127,16 @@ fn run_accepts_paired_pcap_and_csv_flags() {
 
 #[test]
 fn bench_accepts_scenario_commands_seed_and_repeats_flags() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args([
-            "bench",
-            "scenario.toml",
-            "--commands",
-            "session.toml",
-            "--seed",
-            "7",
-            "--repeats",
-            "3",
-        ])
-        .output()
-        .expect("run wirestep-cli bench");
+    let out = run_cli(&[
+        "bench",
+        "scenario.toml",
+        "--commands",
+        "session.toml",
+        "--seed",
+        "7",
+        "--repeats",
+        "3",
+    ]);
     assert_eq!(out.status.code(), Some(2));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
@@ -164,10 +147,7 @@ fn bench_accepts_scenario_commands_seed_and_repeats_flags() {
 
 #[test]
 fn bench_rejects_zero_repeats() {
-    let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-        .args(["bench", "scenario.toml", "--repeats", "0"])
-        .output()
-        .expect("run wirestep-cli bench with zero repeats");
+    let out = run_cli(&["bench", "scenario.toml", "--repeats", "0"]);
     assert!(!out.status.success());
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("--repeats"));
@@ -177,10 +157,7 @@ fn bench_rejects_zero_repeats() {
 fn cli_rejects_seed_above_i64_max() {
     let too_large = (i64::MAX.cast_unsigned() + 1).to_string();
     for subcmd in ["run", "bench"] {
-        let out = Command::new(env!("CARGO_BIN_EXE_wirestep-cli"))
-            .args([subcmd, "scenario.toml", "--seed", &too_large])
-            .output()
-            .expect("run wirestep-cli with out-of-range seed");
+        let out = run_cli(&[subcmd, "scenario.toml", "--seed", &too_large]);
         assert!(
             !out.status.success(),
             "{subcmd} must reject --seed > i64::MAX"
