@@ -219,6 +219,9 @@ fn wirestep_core_clippy_toml_guards_determinism_without_root_config() {
         "rand::Rng::gen_bool",
         "rand::Rng::gen_range",
         "std::env::var",
+        "std::env::var_os",
+        "std::env::vars",
+        "std::env::vars_os",
     ] {
         assert!(
             method_paths.contains(&expected),
@@ -293,12 +296,36 @@ fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
+fn match_raw_string_start(bytes: &[u8], i: usize) -> Option<(usize, usize)> {
+    if i > 0 && is_ident_byte(bytes[i - 1]) {
+        return None;
+    }
+    let r_pos = if bytes[i] == b'r' {
+        i
+    } else if i + 1 < bytes.len() && (bytes[i] == b'b' || bytes[i] == b'c') && bytes[i + 1] == b'r'
+    {
+        i + 1
+    } else {
+        return None;
+    };
+    let mut j = r_pos + 1;
+    while j < bytes.len() && bytes[j] == b'#' {
+        j += 1;
+    }
+    if j < bytes.len() && bytes[j] == b'"' {
+        Some((j - (r_pos + 1), j + 1))
+    } else {
+        None
+    }
+}
+
 fn strip_rust_comments_and_strings(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = String::with_capacity(source.len());
     let mut i = 0;
     let mut block_depth: usize = 0;
     let mut in_string = false;
+    let mut raw_string_hashes: Option<usize> = None;
 
     while i < bytes.len() {
         if block_depth > 0 {
@@ -309,6 +336,23 @@ fn strip_rust_comments_and_strings(source: &str) -> String {
                 block_depth -= 1;
                 out.push(' ');
                 i += 2;
+            } else {
+                if bytes[i] == b'\n' {
+                    out.push('\n');
+                }
+                i += 1;
+            }
+            continue;
+        }
+
+        if let Some(hashes) = raw_string_hashes {
+            if bytes[i] == b'"'
+                && i + 1 + hashes <= bytes.len()
+                && bytes[i + 1..i + 1 + hashes].iter().all(|&b| b == b'#')
+            {
+                raw_string_hashes = None;
+                out.push(' ');
+                i += 1 + hashes;
             } else {
                 if bytes[i] == b'\n' {
                     out.push('\n');
@@ -358,6 +402,12 @@ fn strip_rust_comments_and_strings(source: &str) -> String {
         {
             out.push(' ');
             i += 4;
+            continue;
+        }
+        if let Some((hashes, next_i)) = match_raw_string_start(bytes, i) {
+            raw_string_hashes = Some(hashes);
+            out.push(' ');
+            i = next_i;
             continue;
         }
         if bytes[i] == b'"' {
@@ -450,6 +500,18 @@ fn non_boundary_core_modules_never_import_format_io_crates() {
             "use toml_helper::Foo;\nlet _ = export_csv::write();\nlet _ = my_toml::parse();\n"
         ),
         None
+    );
+    assert_eq!(
+        find_forbidden_format_import(
+            "const DOC: &str = r#\"use toml::Value; csv::Reader\"#;\nconst RAW_BYTES: &[u8] = br##\"pcap_file::pcapng\"##;\n"
+        ),
+        None
+    );
+    assert_eq!(
+        find_forbidden_format_import(
+            "const DOC: &str = r#\"safe\"#; let _ = toml::from_str::<()>(DOC);\n"
+        ),
+        Some("toml")
     );
     assert_eq!(
         find_forbidden_ipnet_import("use ipnet::Ipv4Net;\n"),
